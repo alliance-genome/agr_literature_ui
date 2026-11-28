@@ -82,3 +82,10 @@ export const validationPayload = (referenceCurie, mod, fields, agrees) => ({
   // Same species as the prediction, so the two tags are comparable for validation
   species: fields.prediction_species,
 });
+
+// SCRUM-7000: the warnings a workflow tag transition or PATCH response carries, e.g. a
+// conflict between the curator's manual indexing change and their "genetic data" topic tag.
+// The change itself was saved; these are for the curator to resolve.
+export const workflowWarnings = (result) => (
+  Array.isArray(result?.warnings) ? result.warnings.filter(Boolean) : []
+);

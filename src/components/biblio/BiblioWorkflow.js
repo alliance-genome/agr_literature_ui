@@ -19,7 +19,7 @@ import EntityCountsByMod from './shared/EntityCountsByMod';
 import { setAllTopics, setTopicEntitySourceId, getCuratorSourceId } from '../../actions/biblioActions';
 import {
   predictionTagsUrl, pickPrediction, predictionFields, showsTbd, isValidated,
-  curatorDecision, validationPayload,
+  curatorDecision, validationPayload, workflowWarnings,
 } from './noGeneticDataPrediction';
 
 
@@ -202,6 +202,9 @@ const BiblioWorkflow = () => {
   const [reloadCurationDataTable, setReloadCurationDataTable] = useState(0);
   const [showApiErrorModal, setShowApiErrorModal] = useState(false);
   const [apiErrorMessage, setApiErrorMessage] = useState('');
+  // SCRUM-7000: a workflow change the API saved but flagged, e.g. a conflict with the curator's
+  // "no genetic data" topic tag
+  const [workflowWarning, setWorkflowWarning] = useState('');
   const [indexingWorkflowData, setIndexingWorkflowData] = useState([]);
   const [indexingPriorityData, setIndexingPriorityData] = useState([]);
   const [preCurationData, setPreCurationData] = useState(null);
@@ -1200,11 +1203,13 @@ const BiblioWorkflow = () => {
         const agrees = validation === 'right';
         await api.post('/topic_entity_tag/validate',
           validationPayload(referenceCurie, accessLevel, row, agrees));
-        await transitionWorkflowTag({
+        const result = await transitionWorkflowTag({
           curie_or_reference_id: referenceCurie,
           mod_abbreviation: accessLevel,
           new_workflow_tag_atp_id: curatorDecision(row.prediction_negated, agrees).workflowTagId,
         });
+        const warnings = workflowWarnings(result);
+        if (warnings.length) setWorkflowWarning(warnings.join('\n\n'));
         await fetchIndexingWorkflowOverview();
       } catch (e) {
         console.error('No genetic data validation update failed:', e);
@@ -1522,6 +1527,7 @@ const BiblioWorkflow = () => {
       }
 
       // --- Manual Indexing / Community Curation workflow tags
+      let result = null;
       if (isClearingWorkflowTag) {
         // clearing a workflow_tag is a transition to the section's process term, which removes the
         // tag through the transition table (SCRUM-6845)
@@ -1532,7 +1538,7 @@ const BiblioWorkflow = () => {
             fetchIndexingWorkflowOverview();
             return;
           }
-          await transitionWorkflowTag({
+          result = await transitionWorkflowTag({
             curie_or_reference_id: referenceCurie,
             mod_abbreviation: accessLevel,
             new_workflow_tag_atp_id: rowData.workflow_process_atp_id
@@ -1540,7 +1546,7 @@ const BiblioWorkflow = () => {
         }
       } else if (colId === 'workflow_tag_id') {
         // workflow_tag_id changes use transition API (validates transition and executes actions)
-        await transitionWorkflowTag({
+        result = await transitionWorkflowTag({
           curie_or_reference_id: referenceCurie,
           mod_abbreviation: accessLevel,
           new_workflow_tag_atp_id: newValue
@@ -1548,7 +1554,7 @@ const BiblioWorkflow = () => {
       } else {
         // curation_tag and note changes use patch API
         if (rowData.reference_workflow_tag_id) {
-          await patchWorkflowTag(
+          result = await patchWorkflowTag(
             rowData.reference_workflow_tag_id,
             { [colId]: newValue }
           );
@@ -1560,6 +1566,8 @@ const BiblioWorkflow = () => {
           return;
         }
       }
+      const warnings = workflowWarnings(result);
+      if (warnings.length) setWorkflowWarning(warnings.join('\n\n'));
 
       // Refresh data after successful update
       fetchIndexingWorkflowOverview();
@@ -1664,6 +1672,14 @@ const BiblioWorkflow = () => {
 
   return (
     <div>
+      {workflowWarning && (
+        <GenericWorkflowTableModal
+          title="Workflow saved: please check"
+          body={<div style={{ whiteSpace: 'pre-line' }}>{workflowWarning}</div>}
+          show={!!workflowWarning}
+          onHide={() => setWorkflowWarning('')}
+        />
+      )}
       <EntityCountsByMod />
       {/* Pre-curation Workflow Section */}
       <strong style={{ display: 'block', margin: '20px 0 10px', textAlign: 'center' }}>
