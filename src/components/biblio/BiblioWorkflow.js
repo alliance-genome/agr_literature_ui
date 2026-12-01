@@ -8,7 +8,7 @@ import 'ag-grid-community/styles/ag-grid.css';
 import 'ag-grid-community/styles/ag-theme-quartz.css';
 import { Spinner, Form, Modal, Button, Container, Row, Col } from 'react-bootstrap';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCheck, faExclamation, faCheckCircle, faTimesCircle, faHourglass, faCircle, faClock } from '@fortawesome/free-solid-svg-icons';
+import { faCheck, faExclamation, faHourglass, faCircle, faClock } from '@fortawesome/free-solid-svg-icons';
 import { patchWorkflowTag, transitionWorkflowTag } from './WorkflowTagService';
 
 import BiblioPreferenceControls from '../settings/BiblioPreferenceControls';
@@ -17,13 +17,8 @@ import TopicFilter from '../AgGrid/TopicFilter';
 import EntityCountsByMod from './shared/EntityCountsByMod';
 
 import { setAllTopics, setTopicEntitySourceId, getCuratorSourceId } from '../../actions/biblioActions';
-import {
-  predictionTagsUrl, pickPrediction, predictionFields, showsTbd, isValidated,
-  curatorDecision, validationPayload,
-} from './noGeneticDataPrediction';
+import { workflowWarnings } from './noGeneticDataPrediction';
 
-
-const MANUAL_INDEXING_TBD = "ATP:0000359"; // manual indexing status TBD
 
 // Pre-curation status icon renderer (moved outside component to avoid recreation on every render)
 const PreCurationStatusIcon = ({ value }) => {
@@ -202,6 +197,9 @@ const BiblioWorkflow = () => {
   const [reloadCurationDataTable, setReloadCurationDataTable] = useState(0);
   const [showApiErrorModal, setShowApiErrorModal] = useState(false);
   const [apiErrorMessage, setApiErrorMessage] = useState('');
+  // SCRUM-7000: a workflow change the API saved but flagged, e.g. a conflict with the curator's
+  // "no genetic data" topic tag
+  const [workflowWarning, setWorkflowWarning] = useState('');
   const [indexingWorkflowData, setIndexingWorkflowData] = useState([]);
   const [indexingPriorityData, setIndexingPriorityData] = useState([]);
   const [preCurationData, setPreCurationData] = useState(null);
@@ -311,25 +309,14 @@ const BiblioWorkflow = () => {
       const url = `/workflow_tag/indexing-community/${referenceCurie}/${accessLevel}`;
       const wantIP = accessLevel === 'ZFIN';
 
-      // FB only: the "no genetic data" prediction, a classifier topic entity tag
-      // (SCRUM-6670; it used to be a manual_indexing_tag row)
-      const wantPrediction = accessLevel === 'FB';
-
       try {
-        // fetch WFT + "no genetic data" prediction (only for FB) + IP (only for ZFIN)
-        const [wftRes, predictionRes, ipRow] = await Promise.all([
+        // fetch WFT + IP (only for ZFIN)
+        const [wftRes, ipRow] = await Promise.all([
           api.get(url),
-          wantPrediction
-            ? api.get(predictionTagsUrl(referenceCurie, accessLevel)).catch((e) => {
-                console.warn('[NoGeneticDataPrediction] GET failed:', e);
-                return { data: null };
-              })
-            : Promise.resolve({ data: null }),
           wantIP ? fetchIndexingPriorityRow() : Promise.resolve(null),
         ]);
 
         const respData = wftRes.data || {};
-        const predictionTag = wantPrediction ? pickPrediction(predictionRes?.data) : null;
 
         const sectionOrder = [
           'community curation',
@@ -375,7 +362,9 @@ const BiblioWorkflow = () => {
               label: label,
             }));
          
-            const baseRow = {
+            // The FB "no genetic data" prediction is no longer shown here (SCRUM-6996):
+            // it is seen and validated in the Topic Entity Tags table.
+            return {
               section: sectionDisplayNames[sectionKey],
               workflow_tag_id: currentValue,
               curator,
@@ -385,30 +374,6 @@ const BiblioWorkflow = () => {
               options,
               reference_workflow_tag_id,
               workflow_process_atp_id: sectionInfo.workflow_process_atp_id,
-            };
-
-            // adding the "no genetic data" prediction/validation fields into the Manual Indexing row
-            if (sectionKey === 'manual indexing') {
-              const prediction = predictionFields(predictionTag);
-              // When not validated, show the classifier's run as the last update
-              if (predictionTag && !isValidated(prediction.validation_by_biocurator)) {
-                curator = predictionTag.updated_by_name || predictionTag.updated_by || '';
-                date_updated = predictionTag.date_updated || predictionTag.date_created || '';
-              }
-              return {
-                ...baseRow,
-                ...prediction,
-                prediction_tbd: showsTbd(prediction),
-                predicted_confidence_score: fmtScore(prediction.predicted_confidence_score),
-                curator,
-                date_updated,
-              };
-            }
-            return {
-              ...baseRow,
-              ...predictionFields(null),
-              predicted_confidence_score: '',
-              prediction_tbd: false,
             };
           });
 
@@ -1166,89 +1131,6 @@ const BiblioWorkflow = () => {
     },
   ];
 
-  // ---- Validation renderer (TET-style icons + status text) ----
-  // SCRUM-6670: validating the "no genetic data" prediction adds the curator's own
-  // topic-level "genetic data" tag (POST /topic_entity_tag/validate), which TET
-  // validation compares with the classifier's tag, then sets the manual indexing
-  // status from the curator's answer, as before.
-  const ManualIndexingValidationRenderer = (params) => {
-    if (accessLevel !== 'FB') return null;
-    const row = params?.data || {};
-    const statusText = row.validation_by_biocurator || '';
-    const hasPrediction = !!row.prediction_tet_id;
-    const current = statusText === 'validated_right' ? 'right'
-      : statusText === 'validated_wrong' ? 'wrong' : null;
-
-    const makeIconStyle = (which) => {
-      const isSelected = which === current;
-      const color = which === 'right' ? '#28a745' : '#dc3545';
-      return {
-        cursor: hasPrediction ? 'pointer' : 'not-allowed',
-        color,
-        opacity: !hasPrediction ? 0.35 : (isSelected ? 1 : 0.35),
-      };
-    };
-
-    const doShowError = (msg) => {
-      setApiErrorMessage(msg);
-      setShowApiErrorModal(true);
-    };
-
-    const handleClick = async (validation) => {
-      try {
-        if (!hasPrediction) return;
-        const agrees = validation === 'right';
-        await api.post('/topic_entity_tag/validate',
-          validationPayload(referenceCurie, accessLevel, row, agrees));
-        await transitionWorkflowTag({
-          curie_or_reference_id: referenceCurie,
-          mod_abbreviation: accessLevel,
-          new_workflow_tag_atp_id: curatorDecision(row.prediction_negated, agrees).workflowTagId,
-        });
-        await fetchIndexingWorkflowOverview();
-      } catch (e) {
-        console.error('No genetic data validation update failed:', e);
-        doShowError(`API error: ${e?.message ?? e?.toString?.() ?? 'unknown error'}`);
-        await fetchIndexingWorkflowOverview();
-      }
-    };
-
-    return (
-      <div
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 8,
-          whiteSpace: 'nowrap',
-        }}
-      >
-        <FontAwesomeIcon
-          icon={faCheckCircle}
-          size="lg"
-          onClick={() => handleClick('right')}
-          title="Validate as correct"
-          style={makeIconStyle('right')}
-        />
-        <FontAwesomeIcon
-          icon={faTimesCircle}
-          size="lg"
-          onClick={() => handleClick('wrong')}
-          title="Validate as incorrect"
-          style={makeIconStyle('wrong')}
-        />
-        <span
-          style={{
-            marginLeft: 6,
-            fontSize: '0.9em',
-            color: '#333',
-          }}
-        >
-          {statusText}
-        </span>
-      </div>
-    );
-  };
-	    
   const indexingWorkflowColumns = [
     {
       headerName: 'Workflow Process',
@@ -1265,21 +1147,6 @@ const BiblioWorkflow = () => {
       flex: 1,
       cellStyle: { textAlign: 'left' },
       headerClass: 'wft-bold-header wft-header-bg',
-
-      // display-only fallback: show TBD when prediction exists but WF status empty and not validated yet
-      valueGetter: (params) => {
-        const row = params.data;
-        if (!row) return params.value;
-
-        const isManualIndexing = row.section === 'Manual Indexing';
-        const isFB = accessLevel === 'FB';
-
-        if (isManualIndexing && isFB && row.prediction_tbd && !row.workflow_tag_id) {
-          return MANUAL_INDEXING_TBD;
-        }
-        return row.workflow_tag_id || '';
-      },
-
       cellRenderer: GeneralizedDropdownRenderer,
       cellRendererParams: (params) => ({
         value: params.value,
@@ -1335,62 +1202,6 @@ const BiblioWorkflow = () => {
       sortable: true,
       filter: true
     },
-    {
-      headerName: 'Predicted Curation Tag',
-      field: 'predicted_curation_tag',
-      flex: 1,
-      headerClass: 'wft-bold-header wft-header-bg',
-      cellStyle: (params) => {
-        if (params.data?.section !== 'Manual Indexing') return { textAlign: 'left' };
-        const isWrong = params.data?.validation_by_biocurator === 'validated_wrong';
-        return { 
-          textAlign: 'left', 
-          color: isWrong ? '#999' : undefined,
-          opacity: isWrong ? 0.6 : 1
-        };
-      },
-      sortable: true,
-      filter: true,
-    },
-    {
-      headerName: 'Confidence Score',
-      field: 'predicted_confidence_score',
-      flex: 1,
-      headerClass: 'wft-bold-header wft-header-bg',
-      cellStyle: (params) => {
-        if (params.data?.section !== 'Manual Indexing') return { textAlign: 'left' };
-        const isWrong = params.data?.validation_by_biocurator === 'validated_wrong';
-        return { textAlign: 'left', color: isWrong ? '#999' : undefined, opacity: isWrong ? 0.6 : 1 };
-      },
-      sortable: true,
-      filter: true,
-    },
-    {
-      headerName: 'Confidence Level',
-      field: 'predicted_confidence_level',
-      flex: 1,
-      headerClass: 'wft-bold-header wft-header-bg',
-      cellStyle: (params) => {
-        if (params.data?.section !== 'Manual Indexing') return { textAlign: 'left' };
-        const isWrong = params.data?.validation_by_biocurator === 'validated_wrong';
-        return { textAlign: 'left', color: isWrong ? '#999' : undefined, opacity: isWrong ? 0.6 : 1 };
-      },
-      sortable: true,
-      filter: true,
-    },
-    {
-      headerName: 'Validation by Curator',
-      field: 'validation_by_biocurator',
-      flex: 1,
-      headerClass: 'wft-bold-header wft-header-bg',
-      cellStyle: { textAlign: 'left' },
-      sortable: false,
-      filter: false,
-      cellRenderer: (params) => {
-        if (params.data?.section !== 'Manual Indexing') return null;
-        return ManualIndexingValidationRenderer(params);
-      },
-    },	
     {
       headerName: 'Note',
       field: 'note',
@@ -1474,15 +1285,7 @@ const BiblioWorkflow = () => {
     const oldValue = params.oldValue;
     const rowData = params.data;
 
-    // Normalize display-only TBD so we don't ever PATCH it just because it was displayed                            
-    if (colId === 'workflow_tag_id' && rowData?.section === 'Manual Indexing') {
-      //const realOld = rowData.workflow_tag_id || '';
-      const normalizedNew = (newValue === MANUAL_INDEXING_TBD && !oldValue) ? '' : newValue;
-      const normalizedOld = oldValue;
-      if (normalizedNew === normalizedOld) return;
-    } else {
-      if (newValue === oldValue) return;
-    }
+    if (newValue === oldValue) return;
       
     const editableFields = ['workflow_tag_id', 'curation_tag', 'note', 'curator_indexing_priority'];
     if (!editableFields.includes(colId)) return;
@@ -1522,6 +1325,7 @@ const BiblioWorkflow = () => {
       }
 
       // --- Manual Indexing / Community Curation workflow tags
+      let result = null;
       if (isClearingWorkflowTag) {
         // clearing a workflow_tag is a transition to the section's process term, which removes the
         // tag through the transition table (SCRUM-6845)
@@ -1532,7 +1336,7 @@ const BiblioWorkflow = () => {
             fetchIndexingWorkflowOverview();
             return;
           }
-          await transitionWorkflowTag({
+          result = await transitionWorkflowTag({
             curie_or_reference_id: referenceCurie,
             mod_abbreviation: accessLevel,
             new_workflow_tag_atp_id: rowData.workflow_process_atp_id
@@ -1540,7 +1344,7 @@ const BiblioWorkflow = () => {
         }
       } else if (colId === 'workflow_tag_id') {
         // workflow_tag_id changes use transition API (validates transition and executes actions)
-        await transitionWorkflowTag({
+        result = await transitionWorkflowTag({
           curie_or_reference_id: referenceCurie,
           mod_abbreviation: accessLevel,
           new_workflow_tag_atp_id: newValue
@@ -1548,7 +1352,7 @@ const BiblioWorkflow = () => {
       } else {
         // curation_tag and note changes use patch API
         if (rowData.reference_workflow_tag_id) {
-          await patchWorkflowTag(
+          result = await patchWorkflowTag(
             rowData.reference_workflow_tag_id,
             { [colId]: newValue }
           );
@@ -1560,6 +1364,8 @@ const BiblioWorkflow = () => {
           return;
         }
       }
+      const warnings = workflowWarnings(result);
+      if (warnings.length) setWorkflowWarning(warnings.join('\n\n'));
 
       // Refresh data after successful update
       fetchIndexingWorkflowOverview();
@@ -1664,6 +1470,14 @@ const BiblioWorkflow = () => {
 
   return (
     <div>
+      {workflowWarning && (
+        <GenericWorkflowTableModal
+          title="Workflow saved: please check"
+          body={<div style={{ whiteSpace: 'pre-line' }}>{workflowWarning}</div>}
+          show={!!workflowWarning}
+          onHide={() => setWorkflowWarning('')}
+        />
+      )}
       <EntityCountsByMod />
       {/* Pre-curation Workflow Section */}
       <strong style={{ display: 'block', margin: '20px 0 10px', textAlign: 'center' }}>
