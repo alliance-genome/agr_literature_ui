@@ -1221,11 +1221,11 @@ const QCReportStuckFileUpload = ({ modSection }) => {
       { headerName: "In Progress Since", field: "since", flex:1, cellStyle: { textAlign: 'left' }, headerClass: 'wft-bold-header' },
       { headerName: "Days", field: "days", flex:1, cellStyle: { textAlign: 'left' }, headerClass: 'wft-bold-header' },
       { headerName: "Has nXML", field: "has_nxml", flex:1, cellStyle: { textAlign: 'left' }, headerClass: 'wft-bold-header',
-          filter: 'agTextColumnFilter', floatingFilter: true },
+          filter: 'agTextColumnFilter' },
       // Free text such as "nXML, 2 supplements" or "temp main PDF": curators filter it with
       // "contains" / "does not contain" (SCRUM-6941).
       { headerName: "Files", field: "files", flex:2, cellStyle: { textAlign: 'left' }, headerClass: 'wft-bold-header',
-          filter: 'agTextColumnFilter', floatingFilter: true }
+          filter: 'agTextColumnFilter' }
     ];
 
   const rowData = stuckFileUploadRows(qcReportStuckFileUpload, modSection);
