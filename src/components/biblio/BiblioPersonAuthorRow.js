@@ -15,10 +15,11 @@ import Button from 'react-bootstrap/Button';
 import Spinner from 'react-bootstrap/Spinner';
 
 import PersonCuriePicker from '../person/PersonCuriePicker';
+import { nameFrequencyLine, warningLabels } from '../../utils/authorPersonDraft';
 
 // Enough suggestions to judge whether the right person is among them without a common
-// surname filling the screen. by_name is an ILIKE '%surname%', so 47 hits for "Doe"
-// is normal rather than exceptional.
+// name filling the screen. The server ranks them and sends at most 20; "show all"
+// opens the rest of those, and past them the person search below is the way in.
 const MATCHES_SHOWN = 8;
 
 const orcidOf = (person) => {
@@ -61,6 +62,18 @@ const PersonLink = ({ curie }) => (
   </a>
 );
 
+// An ORCID curie ("ORCID:0000-...") as a link to its orcid.org record, in a new tab,
+// so the curator can check whose it is without leaving the drafts.
+const OrcidLink = ({ curie }) => {
+  if (!curie) return null;
+  const id = curie.replace(/^ORCID:/, '');
+  return (
+    <a href={`https://orcid.org/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer">
+      {curie}
+    </a>
+  );
+};
+
 /**
  * The selected person's stored values beside the values derived from the author.
  *
@@ -69,13 +82,15 @@ const PersonLink = ({ curie }) => (
  * thing into records that are already correct. Showing the differences is what lets
  * that conversation happen against real data.
  */
-const ComparePanel = ({ person, fields }) => {
+export const ComparePanel = ({ person, fields }) => {
   if (!person) return null;
   const insts = institutionLines(person);
   const rows = [
     ['display name', fields.display_name, person.display_name],
     ['name', [fields.first_name, fields.middle_name, fields.last_name].filter(Boolean).join(' '), nameLine(person)],
-    ['orcid', fields.orcid ? `ORCID:${fields.orcid}` : '', orcidOf(person)],
+    ['orcid',
+      fields.orcid ? <OrcidLink curie={`ORCID:${fields.orcid}`} /> : '',
+      orcidOf(person) ? <OrcidLink curie={orcidOf(person)} /> : ''],
     ['email', fields.email, emailLine(person)],
     ['institution', '', insts.current.join('; ')],
     ['old institution', '', insts.old.join('; ')],
@@ -88,7 +103,7 @@ const ComparePanel = ({ person, fields }) => {
       <Row style={{ fontWeight: 'bold', fontSize: '0.8rem' }}>
         <Col sm="3">field</Col>
         <Col sm="4">from this paper</Col>
-        <Col sm="5">stored on {person.curie}</Col>
+        <Col sm="5">stored on <PersonLink curie={person.curie} /></Col>
       </Row>
       {rows.map(([label, fromPaper, stored]) => (
         <Row key={label} style={{ fontSize: '0.8rem' }}>
@@ -102,9 +117,9 @@ const ComparePanel = ({ person, fields }) => {
 };
 
 const BiblioPersonAuthorRow = ({
-  author, draft, staged, matches, matchState, selectedPersonDetail,
+  author, draft, staged, matches, matchState, matchInfo, selectedPersonDetail,
   errors, result, disabled, matchesOpen, showAllMatches,
-  onToggleMatches, onToggleShowAll, onChange, onToggleUnlink, metaLabel, metaSlotClass, showMeta,
+  onToggleMatches, onRetryMatches, onToggleShowAll, onChange, onToggleUnlink, metaLabel, metaSlotClass, showMeta,
 }) => {
   // isLinked, not the curie: an author loaded from the reference carries person_id but
   // no curie until it is resolved, and treating that gap as "unlinked" is what made a
@@ -117,6 +132,8 @@ const BiblioPersonAuthorRow = ({
   const creating = draft.mode === 'create';
   const linking = draft.mode === 'link';
   const shown = showAllMatches ? matches : matches.slice(0, MATCHES_SHOWN);
+  const info = matchInfo || { badges: {}, total: matches.length, nameFrequency: 0, warnings: [] };
+  const frequency = nameFrequencyLine(author, info.nameFrequency);
 
   const setField = (key, value) => onChange({ fields: { ...draft.fields, [key]: value } });
   const meta = metaLabel ? metaLabel(author.updated_by, author.date_updated) : null;
@@ -141,12 +158,16 @@ const BiblioPersonAuthorRow = ({
             suggest and nothing to create while the link stands. The slots stay in place
             so names keep their column. */}
         <span className="biblio-person-slot-possible">
-          {linked ? null : matchState === 'loading' ? (
+          {linked || matchState === 'off' ? null : matchState === 'loading' ? (
             <span className="biblio-person-muted">
               <Spinner animation="border" size="sm" /> searching…
             </span>
           ) : matchState === 'error' ? (
-            <span style={{ color: '#a00', fontSize: '0.85rem' }}>search failed</span>
+            <span style={{ color: '#a00', fontSize: '0.85rem' }}>
+              search failed{' '}
+              <button type="button" className="biblio-person-toggle"
+                disabled={disabled} onClick={onRetryMatches}>retry</button>
+            </span>
           ) : (
             <button type="button" className="biblio-person-toggle"
               disabled={disabled} onClick={onToggleMatches}>
@@ -219,7 +240,7 @@ const BiblioPersonAuthorRow = ({
           // Confirmed: the list and the comparison are gone and only the outcome stays,
           // which is all the curator needs while working further down the page.
           <span style={{ fontSize: '0.85rem', whiteSpace: 'nowrap' }}>
-            → <strong>{draft.selectedPerson.curie}</strong>{' '}
+            → <strong><PersonLink curie={draft.selectedPerson.curie} /></strong>{' '}
             {draft.selectedPerson.name ? `(${draft.selectedPerson.name})` : ''}{' '}
             <button type="button" className="biblio-person-toggle"
               disabled={disabled} onClick={onToggleMatches}>change</button>
@@ -237,13 +258,20 @@ const BiblioPersonAuthorRow = ({
 
       {linked ? null : (
         <>
+          {/* Red like the panel's other blocking alerts: the curator has to decide this
+              one, because the weekly ORCID linking skipped it. */}
+          {warningLabels(info.warnings).map((text) => (
+            <div key={text} style={{ color: '#a00', fontSize: '0.85rem' }}>{text}</div>
+          ))}
+
           {matchesOpen ? (
             <div style={{ borderLeft: '2px solid #eee', paddingLeft: '0.4rem' }}>
               {matchState === 'done' && matches.length === 0 ? (
                 <div className="biblio-person-muted">
-                  No existing person matches this surname — create one below.
+                  No existing person matches this name — create one below.
                 </div>
               ) : null}
+              {frequency ? <div className="biblio-person-muted">{frequency}</div> : null}
 
               {shown.map((person) => (
                 <Form.Check
@@ -266,6 +294,12 @@ const BiblioPersonAuthorRow = ({
                         {institutionLines(person).current.length
                           ? ` · ${institutionLines(person).current.join('; ')}` : ''}
                       </span>
+                      {(info.badges[person.curie] || []).map((badge) => (
+                        <span key={badge} className="badge badge-light"
+                          style={{ marginLeft: '0.3rem', fontWeight: 'normal' }}>
+                          {badge}
+                        </span>
+                      ))}
                     </span>
                   }
                 />
@@ -277,6 +311,11 @@ const BiblioPersonAuthorRow = ({
                     ? 'show fewer'
                     : `showing ${MATCHES_SHOWN} of ${matches.length} — show all`}
                 </button>
+              ) : null}
+              {info.total > matches.length ? (
+                <div className="biblio-person-muted">
+                  {`the ${matches.length} best of ${info.total} matches — use the person search for others`}
+                </div>
               ) : null}
 
               <Row>

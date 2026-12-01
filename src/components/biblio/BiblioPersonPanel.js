@@ -90,11 +90,11 @@ const lockedReason = (statusLoad, editable, mod) => {
 
 const BiblioPersonPanel = ({
   referenceCurie, title, crossReferences, mainFiles, loadingFileNames, onDownloadFile,
-  authors, stubs, staged, drafts, matches, matchState, personDetails,
+  authors, stubs, staged, drafts, matches, matchState, matchInfo, personDetails,
   errorsByAuthor, results, showAll, matchesOpen, committing, commitSummary, blockedReason,
   plannedCount, mod, statusLoad, editable, storedStatus, workflowStatus, statusChanged,
   autoStatus, onWorkflowStatusChange,
-  onStagedChange, onAddInstitution, onDraftChange, onToggleShowAll, onToggleMatches,
+  onStagedChange, onAddInstitution, onDraftChange, onToggleShowAll, onToggleMatches, onRetryMatches,
   onCommit, onBack, onToggleUnlink, availableAuthors, stubAssignments, stubRemovals,
   onAssignStub, onToggleStubRemoval,
 }) => {
@@ -272,7 +272,9 @@ const BiblioPersonPanel = ({
           draft={drafts[author.author_id]}
           staged={staged}
           matches={matches[author.author_id] || []}
-          matchState={matchState[author.author_id] || 'loading'}
+          // A locked paper fetches no suggestions, so its rows have none to wait for.
+          matchState={editable ? (matchState[author.author_id] || 'loading') : 'off'}
+          matchInfo={matchInfo[author.author_id] || null}
           selectedPersonDetail={
             drafts[author.author_id] && drafts[author.author_id].selectedPerson
               ? personDetails[drafts[author.author_id].selectedPerson.curie] || null
@@ -284,6 +286,7 @@ const BiblioPersonPanel = ({
           matchesOpen={!!matchesOpen[author.author_id]}
           showAllMatches={!!showAll[author.author_id]}
           onToggleMatches={() => onToggleMatches(author.author_id)}
+          onRetryMatches={() => onRetryMatches(author.author_id)}
           onToggleUnlink={() => onToggleUnlink(author.author_id)}
           onToggleShowAll={() => onToggleShowAll(author.author_id)}
           onChange={(patch) => onDraftChange(author.author_id, patch)}
