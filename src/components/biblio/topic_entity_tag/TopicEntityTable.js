@@ -701,22 +701,35 @@ const TopicEntityTable = () => {
     [cols]
   );
 
+  // cols is rebuilt whenever the filter options finish loading, which is often
+  // after the user's default preference was already applied on mount. Resetting
+  // to the initial items then would silently revert the grid to the MOD default
+  // while the Setting dropdown still names the preference (SCRUM-7047), so once
+  // the grid has a layout keep its visibility (order: maintainColumnOrder).
   useEffect(() => {
+    const liveState = getGridApi()?.getColumnState?.();
+    if (Array.isArray(liveState) && liveState.length > 0) {
+      const hideByColId = new Map(liveState.map((s) => [s.colId, s.hide]));
+      setColDefs(cols.map((col) => (hideByColId.has(col.field) ? { ...col, hide: hideByColId.get(col.field) } : col)));
+      return;
+    }
     const initItems = getInitialItems();
     setItems(initItems);
     setColDefs(updateColDefsWithItems(initItems));
-  }, [getInitialItems, updateColDefsWithItems]);
+  }, [cols, getGridApi, getInitialItems, updateColDefsWithItems]);
 
   // ---------------------------
   // Column Hide/Show dropdown
   // ---------------------------
   const handleChecked = useCallback(
     (key, event) => {
-      const newItems = [...items];
-      const item = newItems.find((i) => i.id === key);
-      if (!item) return;
+      const target = items.find((i) => i.id === key);
+      if (!target) return;
 
-      item.checked = event.target.checked;
+      // Copy rather than mutate: items can share objects with the memoized
+      // initial list, which would otherwise drift the MOD default.
+      const item = { ...target, checked: event.target.checked };
+      const newItems = items.map((i) => (i.id === key ? item : i));
 
       const api = getGridApi();
       api?.applyColumnState?.({ state: [{ colId: item.field, hide: !item.checked }] });
@@ -836,7 +849,9 @@ const TopicEntityTable = () => {
   const paginationPageSizeSelector = useMemo(() => [10, 25, 50, 100, 500], []);
   const gridOptions = useMemo(
     () => ({
-      autoSizeStrategy: { type: 'fitCellContents', skipHeader: false }
+      autoSizeStrategy: { type: 'fitCellContents', skipHeader: false },
+      // Keep a preference's column order when colDefs are rebuilt (SCRUM-7047)
+      maintainColumnOrder: true
     }),
     []
   );
