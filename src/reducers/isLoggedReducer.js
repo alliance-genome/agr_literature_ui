@@ -40,23 +40,25 @@ const loggedReducer = (state = INTIAL_STATE, action) => {
       // and are never fed through the legacy prefix inference (SCRUM-6431).
       const groups = jsonToken['cognito:groups'] || jsonToken.Groups || [];
       const roles = resolveCognitoRoles(groups, devOrStageOrProd);
+      const nextUid = jsonToken.sub || jsonToken.uid;
+      const sameUser = Boolean(state.uid && nextUid && state.uid === nextUid);
       return {
         ...state,
         isSignedIn: true,
         everSignedIn: true,
         userId: action.payload.userId,
         accessToken: action.payload.accessToken,
-        testerMod: 'No',
+        testerMod: sameUser && roles.isTester ? state.testerMod : 'No',
         cognitoMod: roles.mod,
         cognitoDeveloper: roles.isDeveloper,
         cognitoTester: roles.isTester,
         cognitoObserver: roles.isObserver,
         cognitoGroups: groups,
-        uid: jsonToken.sub || jsonToken.uid,
+        uid: nextUid,
         email: action.payload.email,
-        // Clear re-auth state on successful sign in
+        // Clear re-auth modal flag; preserve pendingRequests so callers can drain/retry
+        // (or reject on account change) immediately after installing the new token.
         reauthRequired: false,
-        pendingRequests: [],
         isLoading: false
       }
     case 'SIGN_OUT':

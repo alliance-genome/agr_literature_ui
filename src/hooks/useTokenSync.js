@@ -2,7 +2,8 @@ import { useEffect, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { fetchAuthSession } from 'aws-amplify/auth';
 import { signIn } from '../actions/loginActions';
-import { hideReauthModal, clearPendingRequests, showReauthModal } from '../actions/authActions';
+import { hideReauthModal, showReauthModal } from '../actions/authActions';
+import { retryPendingRequests } from '../api/apiClient';
 
 const TOKEN_SYNC_KEY = 'auth_token_updated';
 
@@ -15,7 +16,6 @@ const TOKEN_SYNC_KEY = 'auth_token_updated';
 export const useTokenSync = () => {
     const dispatch = useDispatch();
     const currentToken = useSelector(state => state.isLogged.accessToken);
-    const reauthRequired = useSelector(state => state.isLogged.reauthRequired);
 
     // Function to refresh auth state from Amplify session
     const refreshAuthState = useCallback(async () => {
@@ -29,11 +29,9 @@ export const useTokenSync = () => {
                     const userId = email || session.tokens.idToken?.payload?.sub || 'unknown';
                     dispatch(signIn(userId, idTokenStr, email));
 
-                    // If re-auth modal was open, close it since we have a new token
-                    if (reauthRequired) {
-                        dispatch(hideReauthModal());
-                        dispatch(clearPendingRequests());
-                    }
+                    // Always drain any queued requests and close re-auth modal after accepting a replacement token
+                    retryPendingRequests();
+                    dispatch(hideReauthModal());
                 }
             } else {
                 // Session exists but has no tokens (e.g., refresh token expired,
@@ -60,7 +58,7 @@ export const useTokenSync = () => {
                 console.log('Token sync: Non-auth error, skipping re-auth:', errorMessage);
             }
         }
-    }, [dispatch, currentToken, reauthRequired]);
+    }, [dispatch, currentToken]);
 
     // Listen for token updates from other tabs via localStorage
     useEffect(() => {
