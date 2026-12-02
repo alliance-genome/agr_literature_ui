@@ -9,10 +9,13 @@ import { trySilentRefresh } from '../utils/silentTokenRefresh';
 
 // Store reference - will be set after store is created to avoid circular dependency
 let store = null;
+let clearingSessionForReauth = false;
 
 export const setStore = (storeInstance) => {
     store = storeInstance;
 };
+
+export const isClearingSessionForReauth = () => clearingSessionForReauth;
 
 const apiClient = axios.create({
     baseURL: process.env.REACT_APP_RESTAPI,
@@ -96,10 +99,13 @@ apiClient.interceptors.response.use(
                 // If Amplify still holds a cached session whose refreshed token the API rejected,
                 // clear Amplify's cached session so CognitoSignInWidget prompts for fresh credentials.
                 if (originalRequest._silentRefreshSucceeded) {
+                    clearingSessionForReauth = true;
                     try {
                         await amplifySignOut();
                     } catch (signOutErr) {
                         console.log('Unable to clear rejected Amplify session before re-auth prompt:', signOutErr);
+                    } finally {
+                        clearingSessionForReauth = false;
                     }
                 }
 

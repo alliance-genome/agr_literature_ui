@@ -11,7 +11,12 @@ jest.mock('aws-amplify/auth', () => ({
 import loggedReducer from '../reducers/isLoggedReducer';
 import { signIn, signOut, setTesterMod } from '../actions/loginActions';
 import { trySilentRefresh } from './silentTokenRefresh';
-import apiClient, { setStore, retryPendingRequests, rejectPendingRequests } from '../api/apiClient';
+import apiClient, {
+    setStore,
+    retryPendingRequests,
+    rejectPendingRequests,
+    isClearingSessionForReauth,
+} from '../api/apiClient';
 
 function makeJwt({ sub, groups = ['FBDeveloper'], expOffsetSeconds = 3600, tag = '1' }) {
     const encode = (obj) =>
@@ -103,12 +108,24 @@ describe('agr_literature_ui silent token refresh and 401 recovery', () => {
             return { status: 200, statusText: 'OK', headers: {}, config, data: { ok: true, auth: config.headers.Authorization } };
         };
 
+        // Simulate Amplify v6 emitting a synchronous Hub `signedOut` event during signOut(),
+        // verifying Login.js skips clearing Redux while clearing for ReAuthModal fallback.
+        mockAmplifySignOut.mockImplementationOnce(async () => {
+            expect(isClearingSessionForReauth()).toBe(true);
+            if (!isClearingSessionForReauth()) {
+                rejectPendingRequests(new Error('User signed out'));
+                store.dispatch(signOut());
+            }
+        });
+
         const pendingPromise = apiClient.post('/curate', { id: 42 });
 
         // Wait for silent refresh + second 401 -> amplifySignOut + ReAuthModal + pending queue
         await new Promise((resolve) => setTimeout(resolve, 20));
         expect(attempt).toBe(2);
         expect(mockAmplifySignOut).toHaveBeenCalledTimes(1);
+        expect(isClearingSessionForReauth()).toBe(false);
+        expect(store.getState().isLogged.isSignedIn).toBe(true);
         expect(store.getState().isLogged.reauthRequired).toBe(true);
         expect(store.getState().isLogged.pendingRequests).toHaveLength(1);
 

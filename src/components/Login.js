@@ -15,7 +15,7 @@ import { faUserCircle } from '@fortawesome/free-solid-svg-icons';
 import { fetchAuthSession, signOut as amplifySignOut } from 'aws-amplify/auth';
 import { Hub } from 'aws-amplify/utils';
 import { TOKEN_SYNC_KEY, isSilentRefreshInFlight, isTokenExpiringWithin, trySilentRefresh } from '../utils/silentTokenRefresh';
-import { rejectPendingRequests, retryPendingRequests } from '../api/apiClient';
+import { isClearingSessionForReauth, rejectPendingRequests, retryPendingRequests } from '../api/apiClient';
 
 
 const Login = () => {
@@ -79,6 +79,9 @@ const Login = () => {
                     checkAuthState();
                     break;
                 case 'signedOut':
+                    if (isClearingSessionForReauth()) {
+                        break;
+                    }
                     console.log('User signed out');
                     rejectPendingRequests(new Error('User signed out'));
                     dispatch(signOut());
