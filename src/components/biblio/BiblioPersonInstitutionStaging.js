@@ -16,6 +16,7 @@ import Alert from 'react-bootstrap/Alert';
 import Button from 'react-bootstrap/Button';
 
 import LabCuriePicker from '../person/LabCuriePicker';
+import { HelpButton, INSTITUTIONS_HELP } from './BiblioPersonHelp';
 
 const BiblioPersonInstitutionStaging = ({ staged, onChange, onAdd, disabled }) => {
   const field = (inst, key, placeholder, extra = {}) => (
@@ -36,6 +37,7 @@ const BiblioPersonInstitutionStaging = ({ staged, onChange, onAdd, disabled }) =
       <Row>
         <Col sm="12">
           <strong>Institutions</strong>{' '}
+          <HelpButton label="Where institutions come from" overlay={INSTITUTIONS_HELP} />
           <span className="biblio-person-muted">
             — numbered for reference only; nothing here is saved until an author above
             chooses it and you commit.

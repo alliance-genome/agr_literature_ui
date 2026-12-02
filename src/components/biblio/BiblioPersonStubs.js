@@ -16,6 +16,8 @@ import Form from 'react-bootstrap/Form';
 import Alert from 'react-bootstrap/Alert';
 import Button from 'react-bootstrap/Button';
 
+import { HelpButton, STUBS_HELP } from './BiblioPersonHelp';
+
 const authorLabel = (author) => `${author.author_order}. ${author.name
   || [author.first_name, author.last_name].filter(Boolean).join(' ')
   || '(unnamed)'}`;
@@ -35,6 +37,7 @@ const BiblioPersonStubs = ({
       <Row>
         <Col sm="12">
           <strong>People on this Reference who are not an Author</strong>{' '}
+          <HelpButton label="How people who are not authors work" overlay={STUBS_HELP} />
           <span className="biblio-person-muted">
             — pick the author each one is; they are joined when you Commit.
           </span>
