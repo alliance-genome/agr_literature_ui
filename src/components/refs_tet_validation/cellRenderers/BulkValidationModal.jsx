@@ -5,7 +5,11 @@ import { faCheckCircle, faTimesCircle } from '@fortawesome/free-solid-svg-icons'
 import { Modal, Button, Form, ProgressBar, Spinner } from 'react-bootstrap';
 import { api } from '../../../api';
 import SpeciesPicker from './SpeciesPicker';
-import { CURATOR_VALIDATION_DATA_CONTEXT } from '../../biblio/topic_entity_tag/dataContextDefaults';
+import DataContextSelect from './DataContextSelect';
+import {
+  curatorValidationDataContext,
+  hidesDataContextPulldown,
+} from '../../biblio/topic_entity_tag/dataContextDefaults';
 import {
   defaultSpeciesCurieForMod,
   speciesName,
@@ -49,6 +53,8 @@ export default function BulkValidationModal({
   const testerMod = useSelector((s) => s.isLogged.testerMod);
   const accessLevelMod =
     testerMod && testerMod !== 'No' ? testerMod : cognitoMod;
+  // SCRUM-6815: FB never picks a data context and always sends its default.
+  const showDataContext = !hidesDataContextPulldown(accessLevelMod);
   const topicEntitySourceId = useSelector((s) => s.biblio.topicEntitySourceId);
   const modToTaxon = useSelector((s) => s.biblio.modToTaxon);
   const curieToNameTaxon = useSelector((s) => s.biblio.curieToNameTaxon);
@@ -71,6 +77,11 @@ export default function BulkValidationModal({
   // tag in this batch. Defaults to the MOD's single taxon (when there is
   // one); curators can still clear or override.
   const [species, setSpecies] = useState(null);
+  // The data context of every tag in this batch: the MOD's curator default
+  // (ATP:0000406 for WB), which the curator may change.
+  const [dataContext, setDataContext] = useState(
+    curatorValidationDataContext(accessLevelMod)
+  );
   // status: 'editing' | 'submitting' | 'done' | 'partial' | 'error'
   const [status, setStatus] = useState('editing');
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -88,6 +99,7 @@ export default function BulkValidationModal({
       setProgress({ done: 0, total: 0 });
       setResults([]);
       setRetryQueue(null);
+      setDataContext(curatorValidationDataContext(accessLevelMod));
       const defCurie = defaultSpeciesCurieForMod(modToTaxon, accessLevelMod);
       setSpecies(
         defCurie
@@ -115,8 +127,11 @@ export default function BulkValidationModal({
       entity_type: null,
       species: species?.curie || null,
       data_novelty: 'ATP:0000335',
-      // Matches CURATOR_VALIDATION_DATA_CONTEXT on the server's /validate path.
-      data_context: CURATOR_VALIDATION_DATA_CONTEXT,
+      // By default curator_validation_data_context, as on the server's
+      // /validate path; the curator may pick another term (not FB).
+      data_context: showDataContext
+        ? dataContext || curatorValidationDataContext(accessLevelMod)
+        : curatorValidationDataContext(accessLevelMod),
       confidence_score: null,
       confidence_level: null,
       note: note.trim() || null,
@@ -262,6 +277,15 @@ export default function BulkValidationModal({
                 Applied to every TET tag created in this batch.
               </Form.Text>
             </Form.Group>
+
+            {showDataContext && (
+              <DataContextSelect
+                id="tetv-bulk-data-context"
+                value={dataContext}
+                disabled={isSubmitting}
+                onChange={setDataContext}
+              />
+            )}
 
             <Form.Group className="mb-3">
               <Form.Label>Note (optional)</Form.Label>

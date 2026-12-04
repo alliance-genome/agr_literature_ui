@@ -5,6 +5,11 @@ import { faCheckCircle, faTimesCircle } from '@fortawesome/free-solid-svg-icons'
 import { Modal, Button, Form, Spinner } from 'react-bootstrap';
 import { api } from '../../../api';
 import SpeciesPicker from './SpeciesPicker';
+import DataContextSelect from './DataContextSelect';
+import {
+  curatorValidationDataContext,
+  hidesDataContextPulldown,
+} from '../../biblio/topic_entity_tag/dataContextDefaults';
 import {
   defaultSpeciesCurieForMod,
   speciesName,
@@ -29,12 +34,14 @@ export default function CellValidationStrip({
   const testerMod = useSelector((s) => s.isLogged.testerMod);
   const accessLevelMod =
     testerMod && testerMod !== 'No' ? testerMod : cognitoMod;
+  // SCRUM-6815: FB never picks a data context; the server applies its default.
+  const showDataContext = !hidesDataContextPulldown(accessLevelMod);
   const topicEntitySourceId = useSelector((s) => s.biblio.topicEntitySourceId);
   const modToTaxon = useSelector((s) => s.biblio.modToTaxon);
   const curieToNameTaxon = useSelector((s) => s.biblio.curieToNameTaxon);
   // pending = null | { kind, note, status, errorMessage?,
   //                    includeCuration, curStatus, curTag, curNote,
-  //                    species: { curie, name } | null }
+  //                    species: { curie, name } | null, dataContext }
   const [pending, setPending] = useState(null);
 
   const myExisting = (cellTets || []).find((t) => t.created_by === uid);
@@ -59,6 +66,11 @@ export default function CellValidationStrip({
       curTag: '',
       curNote: '',
       species: defaultSpecies,
+      // The curator's own verdict keeps its term unless they change it here;
+      // a new one starts from the MOD's default (ATP:0000406 for WB).
+      dataContext:
+        (myExisting && !myExisting.entity && myExisting.data_context) ||
+        curatorValidationDataContext(accessLevelMod),
     });
   };
   const closeConfirm = () => setPending(null);
@@ -79,6 +91,9 @@ export default function CellValidationStrip({
       negated,
       note,
       species: pending.species?.curie || null,
+      ...(showDataContext && pending.dataContext
+        ? { data_context: pending.dataContext }
+        : {}),
     };
     try {
       // 1) always create the validation TET tag (server-resolved source)
@@ -190,6 +205,17 @@ export default function CellValidationStrip({
                     }
                   />
                 </Form.Group>
+
+                {showDataContext && (
+                  <DataContextSelect
+                    id="tetv-strip-data-context"
+                    value={pending.dataContext}
+                    disabled={isSubmitting}
+                    onChange={(next) =>
+                      setPending((s) => ({ ...s, dataContext: next }))
+                    }
+                  />
+                )}
 
                 <Form.Group className="mb-3">
                   <Form.Label>Note (optional)</Form.Label>
@@ -319,6 +345,15 @@ export default function CellValidationStrip({
                     <dt>Data novelty</dt>
                     <dd>
                       <code>ATP:0000335</code> (unspecified)
+                    </dd>
+
+                    <dt>Data context</dt>
+                    <dd>
+                      <code>
+                        {showDataContext
+                          ? pending.dataContext
+                          : curatorValidationDataContext(accessLevelMod)}
+                      </code>
                     </dd>
 
                     <dt>Entity / entity type</dt>
