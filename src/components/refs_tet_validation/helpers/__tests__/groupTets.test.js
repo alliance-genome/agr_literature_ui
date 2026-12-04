@@ -329,6 +329,24 @@ describe('positive mixed curator tags count as a Y (SCRUM-6784)', () => {
     }))).toBe(false);
   });
 
+  test('for WB only experimentally studied data or more specific qualifies', () => {
+    // WB assesses with ATP:0000406, which a positive ATP:0000405 or supporting
+    // data tag cannot validate
+    const wbTet = (data_context) => mixedTet({
+      entity: 'WB:WBGene00000001',
+      data_context,
+      tag_source: { source_method: 'abc_literature_system',
+        validation_type: 'professional_biocurator',
+        secondary_data_provider_abbreviation: 'WB' },
+    });
+    expect(isCuratorMixedPositiveTet(wbTet('ATP:0000406'))).toBe(true);
+    expect(isCuratorMixedPositiveTet(wbTet('ATP:0000407'))).toBe(true);
+    expect(isCuratorMixedPositiveTet(wbTet(null))).toBe(true);
+    expect(isCuratorMixedPositiveTet(wbTet('ATP:0000405'))).toBe(false);
+    expect(isCuratorMixedPositiveTet(wbTet('ATP:0000409'))).toBe(false);
+    expect(isCuratorMixedPositiveTet(wbTet('ATP:0000325'))).toBe(false);
+  });
+
   test('raw path: a mixed tag alone makes the cell positive', () => {
     expect(validationState([mixedTet()])).toBe('positive');
     expect(validationState([mixedTet({ negated: true })])).toBe('unvalidated');

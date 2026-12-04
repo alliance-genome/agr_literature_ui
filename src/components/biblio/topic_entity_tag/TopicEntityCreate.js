@@ -38,8 +38,8 @@ import Alert from "react-bootstrap/Alert";
 // from the ontology (fetchDataContextData) rather than a literal list here.
 // The root-level grouping "mentioned data" is not offered; everything under it
 // is. The default comes from defaultDataContext, which is per-MOD
-// (DATA_CONTEXT_DEFAULTS, SCRUM-6815): e.g. WB and ZFIN entity tags take
-// ATP:0000406 and FB tags ATP:0000405 experimental data.
+// (DATA_CONTEXT_DEFAULTS, SCRUM-6815): e.g. every WB tag and ZFIN entity tags
+// take ATP:0000406 experimentally studied data, FB tags ATP:0000405 experimental data.
 
 // Labels for data_context terms that are NOT selectable but can still appear on a
 // tag: the root and the groupings. Older tags carry these (WB topic tags were
