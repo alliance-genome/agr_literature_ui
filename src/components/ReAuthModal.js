@@ -3,7 +3,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import Popup from 'reactjs-popup';
 import 'reactjs-popup/dist/index.css';
 import CognitoSignInWidget from './CognitoSignInWidget';
-import { hideReauthModal, clearPendingRequests } from '../actions/authActions';
+import { hideReauthModal } from '../actions/authActions';
 import { signIn } from '../actions/loginActions';
 import { retryPendingRequests } from '../api';
 import { fetchAuthSession } from 'aws-amplify/auth';
@@ -23,22 +23,19 @@ const ReAuthModal = () => {
                 const email = session.tokens.idToken?.payload?.email || null;
                 const userId = email || session.tokens.idToken?.payload?.sub || 'unknown';
 
-                // Update Redux state with new token
+                // Update Redux state with new token, hide modal, and drain queued requests before storage broadcast
                 dispatch(signIn(userId, idTokenStr, email));
-
-                // Broadcast token update to other tabs
-                localStorage.setItem(TOKEN_SYNC_KEY, JSON.stringify({
-                    timestamp: Date.now()
-                }));
-
-                // Hide the modal
                 dispatch(hideReauthModal());
-
-                // Retry all pending requests with new token
                 retryPendingRequests();
 
-                // Clear pending requests from Redux
-                dispatch(clearPendingRequests());
+                // Broadcast token update to other tabs
+                try {
+                    localStorage.setItem(TOKEN_SYNC_KEY, JSON.stringify({
+                        timestamp: Date.now()
+                    }));
+                } catch (storageErr) {
+                    console.warn('Unable to broadcast token update to sibling tabs:', storageErr);
+                }
             }
         } catch (error) {
             console.error('Error during re-authentication:', error);

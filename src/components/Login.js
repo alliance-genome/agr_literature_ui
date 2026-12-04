@@ -2,7 +2,7 @@ import React, { useEffect, useCallback, useRef, useState } from 'react';
 
 import { signIn, signOut } from "../actions/loginActions";
 import { showReauthModal } from "../actions/authActions";
-import { useSelector, useDispatch } from 'react-redux';
+import { useSelector, useDispatch, useStore } from 'react-redux';
 import jwt_decode from 'jwt-decode';
 
 import Button from 'react-bootstrap/Button';
@@ -14,8 +14,8 @@ import { faUserCircle } from '@fortawesome/free-solid-svg-icons';
 // AWS Amplify imports
 import { fetchAuthSession, signOut as amplifySignOut } from 'aws-amplify/auth';
 import { Hub } from 'aws-amplify/utils';
-
-const TOKEN_SYNC_KEY = 'auth_token_updated';
+import { TOKEN_SYNC_KEY, isSilentRefreshInFlight, isTokenExpiringWithin, trySilentRefresh } from '../utils/silentTokenRefresh';
+import { isClearingSessionForReauth, rejectPendingRequests, retryPendingRequests } from '../api/apiClient';
 
 
 const Login = () => {
@@ -23,32 +23,52 @@ const Login = () => {
     const cognitoGroups = useSelector(state => state.isLogged.cognitoGroups);
     const accessToken = useSelector(state => state.isLogged.accessToken);
     const isSignedIn = useSelector(state => state.isLogged.isSignedIn);
+    const reauthRequired = useSelector(state => state.isLogged.reauthRequired);
 
     const dispatch = useDispatch();
+    const store = useStore();
 
     // Check current auth state and update Redux
-    const checkAuthState = useCallback(async () => {
+    const checkAuthState = useCallback(async ({ requireSameActiveUser = false } = {}) => {
         try {
             const session = await fetchAuthSession();
             if (session.tokens?.idToken) {
                 const idToken = session.tokens.idToken;
                 const idTokenStr = session.tokens.idToken.toString();
+                const nextUid = idToken?.payload?.sub || idToken?.payload?.uid || null;
+                const liveState = store.getState().isLogged;
+                if (requireSameActiveUser) {
+                    if (!liveState.isSignedIn || (liveState.uid && nextUid && liveState.uid !== nextUid)) {
+                        return;
+                    }
+                }
+                if (idTokenStr === liveState.accessToken && liveState.isSignedIn) {
+                    retryPendingRequests();
+                    return;
+                }
                 const email = idToken?.payload?.email || null;
-                const userId = email || idToken?.payload?.sub || 'unknown';
+                const userId = email || nextUid || 'unknown';
                 dispatch(signIn(userId, idTokenStr, email));
+                retryPendingRequests();
 
                 // Broadcast token update to other tabs
-                localStorage.setItem(TOKEN_SYNC_KEY, JSON.stringify({
-                    timestamp: Date.now()
-                }));
+                try {
+                    localStorage.setItem(TOKEN_SYNC_KEY, JSON.stringify({
+                        timestamp: Date.now()
+                    }));
+                } catch (storageErr) {
+                    console.warn('Unable to broadcast token update to sibling tabs:', storageErr);
+                }
             } else {
+                rejectPendingRequests(new Error('User signed out'));
                 dispatch(signOut());
             }
         } catch (error) {
             console.log('Not authenticated:', error);
+            rejectPendingRequests(new Error('User signed out'));
             dispatch(signOut());
         }
-    }, [dispatch]);
+    }, [dispatch, store]);
 
     useEffect(() => {
         // Listen for auth events
@@ -59,18 +79,34 @@ const Login = () => {
                     checkAuthState();
                     break;
                 case 'signedOut':
+                    if (isClearingSessionForReauth()) {
+                        break;
+                    }
                     console.log('User signed out');
+                    rejectPendingRequests(new Error('User signed out'));
                     dispatch(signOut());
                     break;
                 case 'tokenRefresh':
                     console.log('Token refreshed');
-                    checkAuthState();
+                    checkAuthState({ requireSameActiveUser: true });
                     break;
-                case 'tokenRefresh_failure':
-                    // Token refresh failed - show re-auth modal instead of signing out
-                    console.log('Token refresh failed - showing re-auth modal');
+                case 'tokenRefresh_failure': {
+                    // If our proactive timer initiated this refresh, let the timer own the 90s grace-window prompt decision.
+                    if (isSilentRefreshInFlight()) {
+                        break;
+                    }
+                    const { accessToken: currentTok, isSignedIn: signedIn, reauthRequired: modalOpen } = store.getState().isLogged;
+                    if (!signedIn || modalOpen) {
+                        break;
+                    }
+                    if (!isTokenExpiringWithin(currentTok, 90000)) {
+                        console.log('Token refresh failed event while current token still has >90s remaining; deferring re-auth modal');
+                        break;
+                    }
+                    console.log('Token refresh failed event near expiry - showing re-auth modal');
                     dispatch(showReauthModal());
                     break;
+                }
                 default:
                     break;
             }
@@ -79,23 +115,37 @@ const Login = () => {
         return () => {
             hubListenerCancelToken();
         };
-    }, [dispatch, checkAuthState]);
+    }, [dispatch, store, checkAuthState]);
 
-    // Periodically check if token is about to expire and show re-auth modal
+    // Periodically check if token is about to expire; silently refresh via 30d refresh token first
     const tokenCheckIntervalRef = useRef(null);
     useEffect(() => {
-        const checkTokenExpiration = () => {
-            if (!accessToken || !isSignedIn) {
+        const checkTokenExpiration = async () => {
+            const liveBefore = store.getState().isLogged;
+            if (!liveBefore.accessToken || !liveBefore.isSignedIn || liveBefore.reauthRequired) {
                 return;
             }
             try {
-                const decodedToken = jwt_decode(accessToken);
+                const decodedToken = jwt_decode(liveBefore.accessToken);
                 const expirationTime = decodedToken.exp * 1000; // Convert to milliseconds
                 const currentTime = Date.now();
-                // Show re-auth modal 90 seconds before actual expiration
-                if (currentTime >= expirationTime - 90000) {
-                    console.log('Token expiring soon - showing re-auth modal');
-                    dispatch(showReauthModal());
+                // Proactively refresh 5 minutes before actual expiration; only show re-auth modal within 90s of expiry
+                if (currentTime >= expirationTime - 300000) {
+                    const freshToken = await trySilentRefresh(dispatch, {
+                        getState: store.getState,
+                        expectedUid: liveBefore.uid,
+                        onTokenInstalled: retryPendingRequests,
+                    });
+                    const liveAfter = store.getState().isLogged;
+                    if (
+                        !freshToken &&
+                        liveAfter.isSignedIn &&
+                        !liveAfter.reauthRequired &&
+                        Date.now() >= expirationTime - 90000
+                    ) {
+                        console.log('Token expiring soon and silent refresh failed - showing re-auth modal');
+                        dispatch(showReauthModal());
+                    }
                 }
             } catch (error) {
                 console.log('Error checking token expiration:', error);
@@ -106,7 +156,7 @@ const Login = () => {
             clearInterval(tokenCheckIntervalRef.current);
         }
 
-        if (isSignedIn && accessToken) {
+        if (isSignedIn && accessToken && !reauthRequired) {
             checkTokenExpiration();
             // Check every 60 seconds
             tokenCheckIntervalRef.current = setInterval(checkTokenExpiration, 60000);
@@ -117,10 +167,11 @@ const Login = () => {
                 clearInterval(tokenCheckIntervalRef.current);
             }
         };
-    }, [isSignedIn, accessToken, dispatch]);
+    }, [isSignedIn, accessToken, reauthRequired, dispatch, store]);
 
     const onSignOutClick = async () => {
         try {
+            rejectPendingRequests(new Error('User signed out'));
             await amplifySignOut();
             dispatch(signOut());
         } catch (error) {
