@@ -1,17 +1,17 @@
 import {
   DATA_CONTEXT_EXPERIMENTAL_DATA,
-  DATA_CONTEXT_EXPERIMENTALLY_STUDIED_ENTITY,
-  CURATOR_VALIDATION_DATA_CONTEXT,
+  DATA_CONTEXT_EXPERIMENTALLY_STUDIED_DATA,
+  curatorValidationDataContext,
   defaultDataContext,
   hidesDataContextPulldown,
 } from '../dataContextDefaults';
 
 describe('defaultDataContext (SCRUM-6815 cutover off ATP:0000325)', () => {
-  test('WB matches ZFIN: experimental data on topics, experimentally studied entities', () => {
-    // Kimberly on SCRUM-6815 (2026-11-10): WB topic tags move off the ATP:0000323
-    // root to ATP:0000405; ATP:0000406 replaces the deprecated ATP:0000325.
-    expect(defaultDataContext('WB', false)).toBe(DATA_CONTEXT_EXPERIMENTAL_DATA);
-    expect(defaultDataContext('WB', true)).toBe(DATA_CONTEXT_EXPERIMENTALLY_STUDIED_ENTITY);
+  test('WB puts experimentally studied data on every tag', () => {
+    // 2026-12-04: WB topic tags make the same claim as the entity tags, so they
+    // carry ATP:0000406 too.
+    expect(defaultDataContext('WB', false)).toBe(DATA_CONTEXT_EXPERIMENTALLY_STUDIED_DATA);
+    expect(defaultDataContext('WB', true)).toBe(DATA_CONTEXT_EXPERIMENTALLY_STUDIED_DATA);
   });
 
   test('FB defaults to experimental data whatever the shape', () => {
@@ -21,8 +21,8 @@ describe('defaultDataContext (SCRUM-6815 cutover off ATP:0000325)', () => {
     expect(defaultDataContext('FB', true)).toBe(DATA_CONTEXT_EXPERIMENTAL_DATA);
   });
 
-  test('ZFIN splits by shape: entities are experimentally studied entities', () => {
-    expect(defaultDataContext('ZFIN', true)).toBe(DATA_CONTEXT_EXPERIMENTALLY_STUDIED_ENTITY);
+  test('ZFIN splits by shape: entities are experimentally studied data', () => {
+    expect(defaultDataContext('ZFIN', true)).toBe(DATA_CONTEXT_EXPERIMENTALLY_STUDIED_DATA);
     expect(defaultDataContext('ZFIN', false)).toBe(DATA_CONTEXT_EXPERIMENTAL_DATA);
   });
 
@@ -65,10 +65,17 @@ describe('hidesDataContextPulldown (SCRUM-6553)', () => {
   });
 });
 
-describe('CURATOR_VALIDATION_DATA_CONTEXT (SCRUM-6815)', () => {
-  test('is experimental data, not the deprecated ATP:0000325', () => {
-    // Must match CURATOR_VALIDATION_DATA_CONTEXT on the server, or a bulk
+describe('curatorValidationDataContext (SCRUM-6815)', () => {
+  test.each([
+    ['WB', 'ATP:0000406'],
+    ['FB', 'ATP:0000405'],
+    ['ZFIN', 'ATP:0000405'],
+    ['SGD', 'ATP:0000405'],
+    [undefined, 'ATP:0000405'],
+  ])('%s assesses with %s, its topic-only default', (mod, expected) => {
+    // Must match curator_validation_data_context on the server, or a bulk
     // assessment and a single-cell one store different tags.
-    expect(CURATOR_VALIDATION_DATA_CONTEXT).toBe('ATP:0000405');
+    expect(curatorValidationDataContext(mod)).toBe(expected);
+    expect(curatorValidationDataContext(mod)).not.toBe('ATP:0000325');
   });
 });

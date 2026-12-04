@@ -735,13 +735,14 @@ export const fetchDataContextData = async () => {
   // Since the 2026-10-30 ATP release (SCRUM-6815) it is:
   //   ATP:0000324 mentioned data -> ATP:0000360 background information
   //                                 ATP:0000405 experimental data
-  //                                   -> ATP:0000406 experimentally studied entity
+  //                                   -> ATP:0000406 experimentally studied data
   //                                        -> ATP:0000407, ATP:0000408
-  //                                   -> ATP:0000409 supporting experimental entity
+  //                                   -> ATP:0000409 supporting experimental data
   //                                        -> ATP:0000327, ATP:0000328, ATP:0000410
   //   ATP:0000404 nomenclature error
-  // ATP:0000325 experimentally studied data and ATP:0000326 marker data were
-  // deprecated and left the tree, so the live query no longer offers them.
+  // ATP:0000325 and ATP:0000326 marker data were deprecated and left the tree,
+  // so the live query no longer offers them. The labels are neutral since
+  // 2026-12 ("... data", was "... entity"): the fallback follows them.
   //
   // Every term below the root is offered except the root's own direct children
   // that have children of their own (today only ATP:0000324 mentioned data),
@@ -758,10 +759,10 @@ export const fetchDataContextData = async () => {
   const fallbackDataContextData = [
     { curie: "ATP:0000360", name: "background information" },
     { curie: "ATP:0000405", name: "experimental data" },
-    { curie: "ATP:0000406", name: "experimentally studied entity" },
-    { curie: "ATP:0000407", name: "primary studied entity" },
-    { curie: "ATP:0000408", name: "additional studied entity" },
-    { curie: "ATP:0000409", name: "supporting experimental entity" },
+    { curie: "ATP:0000406", name: "experimentally studied data" },
+    { curie: "ATP:0000407", name: "primary studied data" },
+    { curie: "ATP:0000408", name: "additional studied data" },
+    { curie: "ATP:0000409", name: "supporting experimental data" },
     { curie: "ATP:0000327", name: "genetic marker" },
     { curie: "ATP:0000328", name: "expression marker" },
     { curie: "ATP:0000410", name: "experimental control" },

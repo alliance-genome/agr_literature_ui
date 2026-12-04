@@ -1,3 +1,5 @@
+import { curatorValidationDataContext } from '../../biblio/topic_entity_tag/dataContextDefaults';
+
 export function sourceLabel(source) {
   const method = source?.source_method || 'unknown';
   const sec = source?.secondary_data_provider_abbreviation;
@@ -57,32 +59,40 @@ export function isCuratorValidationTet(tet) {
   );
 }
 
-/** The data contexts that are the assess buttons' term or more specific:
- *  ATP:0000405 experimental data (the API's CURATOR_VALIDATION_DATA_CONTEXT
- *  since SCRUM-6815) and everything under it in the 2026-10-30 ATP release.
- *  A positive tag validates a more generic one, so a mixed tag at any of these
- *  validates the topic-level tag the buttons create. The deprecated ATP:0000325
- *  is not among them: it has no place in the tree any more. */
-const EXPERIMENTAL_DATA_CONTEXTS = new Set([
-  'ATP:0000405', // experimental data
-  'ATP:0000406', // experimentally studied entity
-  'ATP:0000407', // primary studied entity
-  'ATP:0000408', // additional studied entity
-  'ATP:0000409', // supporting experimental entity
-  'ATP:0000327', // genetic marker
-  'ATP:0000328', // expression marker
-  'ATP:0000410', // experimental control
-]);
+/** The data contexts that are the assess buttons' term or more specific, by
+ *  the term (the MOD's curatorValidationDataContext, SCRUM-6815). A positive tag
+ *  validates a more generic one, so a mixed tag at any of these validates the
+ *  topic-level tag the buttons create: under ATP:0000405 experimental data
+ *  (every MOD but WB) that is the whole experimental branch, under ATP:0000406
+ *  experimentally studied data (WB) only the studied branch. The deprecated
+ *  ATP:0000325 is in neither: it has no place in the tree any more. */
+const STUDIED_DATA_CONTEXTS = [
+  'ATP:0000406', // experimentally studied data
+  'ATP:0000407', // primary studied data
+  'ATP:0000408', // additional studied data
+];
+const CONTEXTS_VALIDATING_ASSESSMENT = {
+  'ATP:0000405': new Set([
+    'ATP:0000405', // experimental data
+    ...STUDIED_DATA_CONTEXTS,
+    'ATP:0000409', // supporting experimental data
+    'ATP:0000327', // genetic marker
+    'ATP:0000328', // expression marker
+    'ATP:0000410', // experimental control
+  ]),
+  'ATP:0000406': new Set(STUDIED_DATA_CONTEXTS),
+};
 
 /** True for a positive *mixed* topic + entity tag from a professional
  *  biocurator, e.g. gene expression + gene fgf8a (SCRUM-6784). Such a tag
  *  already says the paper has data for its topic, so it counts as its MOD's
  *  Y in the "Data assessment by biocurator" column. These are the conditions
  *  under which the API's TET validation rules would mark the topic-level tag
- *  the assess buttons create (no entity, root data novelty, experimentally
- *  studied data) as validated right by this tag:
+ *  the assess buttons create (no entity, root data novelty, the MOD's assess
+ *  data context) as validated right by this tag:
  *    - positive only: no data for one gene says nothing about the topic;
- *    - data context experimental data or more specific, or unset (makes no
+ *    - data context the MOD's assess term or more specific (experimental
+ *      data, or experimentally studied data for WB), or unset (makes no
  *      claim); the root, mentioned or background data and the deprecated
  *      ATP:0000325 do not count;
  *    - entity, data novelty and species need no check, the button's tag
@@ -96,7 +106,8 @@ export function isCuratorMixedPositiveTet(tet) {
     normalizeCurie(tet.entity_type) !== normalizeCurie(tet.topic) &&
     tet.negated === false &&
     (tet.data_context == null ||
-      EXPERIMENTAL_DATA_CONTEXTS.has(normalizeCurie(tet.data_context))) &&
+      (CONTEXTS_VALIDATING_ASSESSMENT[curatorValidationDataContext(modOfTet(tet))] || new Set())
+        .has(normalizeCurie(tet.data_context))) &&
     tet.tag_source?.validation_type === CURATOR_VALIDATION_TYPE
   );
 }

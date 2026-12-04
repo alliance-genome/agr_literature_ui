@@ -2,11 +2,14 @@
 //
 // The rule is per-MOD curation policy, which is the whole reason this lives in
 // one place. ATP:0000325 "experimentally studied data" was deprecated in the
-// 2026-10-30 ATP release and every MOD moved off it in one cutover:
+// 2026-10-30 ATP release and every MOD moved off it in one cutover. The terms
+// are neutral since 2026-12 (ATP:0000406 "experimentally studied data",
+// ATP:0000409 "supporting experimental data"): any of them goes on a topic-only,
+// an entity or a mixed tag.
 //   FB   -- ATP:0000405 experimental data on everything (Gillian).
 //   ZFIN -- ATP:0000405 on topic tags, ATP:0000406 on entities (Ceri).
-//   WB   -- the same as ZFIN (Kimberly, 2026-11-10). WB topic tags used the
-//           ATP:0000323 root before.
+//   WB   -- ATP:0000406 experimentally studied data on every tag (2026-12-04),
+//           so a topic tag makes the same claim as the entity tags.
 //   everyone else -- ATP:0000405.
 //
 // Matching the backfill is load-bearing rather than cosmetic:
@@ -15,13 +18,13 @@
 // when the data_context agrees with the stored row. Keep in step with
 // DATA_CONTEXT_DEFAULTS on the server (topic_entity_tag_crud).
 export const DATA_CONTEXT_EXPERIMENTAL_DATA = "ATP:0000405";
-export const DATA_CONTEXT_EXPERIMENTALLY_STUDIED_ENTITY = "ATP:0000406";
+export const DATA_CONTEXT_EXPERIMENTALLY_STUDIED_DATA = "ATP:0000406";
 
 // [topic-only tag, tag with an entity]
 export const DATA_CONTEXT_DEFAULTS = {
-  WB: [DATA_CONTEXT_EXPERIMENTAL_DATA, DATA_CONTEXT_EXPERIMENTALLY_STUDIED_ENTITY],
+  WB: [DATA_CONTEXT_EXPERIMENTALLY_STUDIED_DATA, DATA_CONTEXT_EXPERIMENTALLY_STUDIED_DATA],
   FB: [DATA_CONTEXT_EXPERIMENTAL_DATA, DATA_CONTEXT_EXPERIMENTAL_DATA],
-  ZFIN: [DATA_CONTEXT_EXPERIMENTAL_DATA, DATA_CONTEXT_EXPERIMENTALLY_STUDIED_ENTITY],
+  ZFIN: [DATA_CONTEXT_EXPERIMENTAL_DATA, DATA_CONTEXT_EXPERIMENTALLY_STUDIED_DATA],
 };
 const DATA_CONTEXT_DEFAULT_OTHER_MODS = [DATA_CONTEXT_EXPERIMENTAL_DATA, DATA_CONTEXT_EXPERIMENTAL_DATA];
 
@@ -32,11 +35,12 @@ export const defaultDataContext = (modAbbreviation, hasEntity) => {
 };
 
 // The data_context of a curator's topic-level assessment (the grid's assess
-// buttons and the bulk validation modal); CURATOR_VALIDATION_DATA_CONTEXT on the
-// server. ATP:0000405 for every MOD: it is the same term as the MODs' topic
-// tags, it sits under the ATP:0000323 root that older WB topic tags carry, and
-// ATP:0000406 entities sit under it, so one value validates them all.
-export const CURATOR_VALIDATION_DATA_CONTEXT = DATA_CONTEXT_EXPERIMENTAL_DATA;
+// buttons and the bulk validation modal): the MOD's topic-only default, the same
+// as curator_validation_data_context on the server. A positive tag validates
+// only tags as general as itself or more, so the assessment is as specific as the
+// MOD's own topic tags: ATP:0000406 for WB, ATP:0000405 for every other MOD.
+export const curatorValidationDataContext = (modAbbreviation) =>
+  defaultDataContext(modAbbreviation, false);
 
 // SCRUM-6553. FB asked not to see the data context pulldown at all -- their
 // tags uniformly take one value (ATP:0000405 since SCRUM-6815), so a choice is
