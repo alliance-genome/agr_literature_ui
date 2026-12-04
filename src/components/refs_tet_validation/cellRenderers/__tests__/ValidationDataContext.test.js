@@ -62,6 +62,14 @@ describe('CellValidationStrip data context (SCRUM-6815)', () => {
     expect(screen.getByLabelText('Data context').value).toBe('ATP:0000409');
   });
 
+  test("falls back to the MOD default when the verdict's term is no longer offered", async () => {
+    render(<CellValidationStrip referenceCurie="AGRKB:1" topicCurie="ATP:0000005"
+                                cellTets={[{ created_by: 'u1', negated: false, entity: null,
+                                             data_context: 'ATP:0000325' }]} />);
+    fireEvent.click(screen.getByLabelText('negative (topic not present)'));
+    await waitFor(() => expect(screen.getByLabelText('Data context').value).toBe('ATP:0000406'));
+  });
+
   test('defaults to ATP:0000405 for other MODs', () => {
     mockMod = 'ZFIN';
     openStrip();

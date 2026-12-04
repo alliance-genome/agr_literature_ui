@@ -5,7 +5,7 @@ import { faCheckCircle, faTimesCircle } from '@fortawesome/free-solid-svg-icons'
 import { Modal, Button, Form, Spinner } from 'react-bootstrap';
 import { api } from '../../../api';
 import SpeciesPicker from './SpeciesPicker';
-import DataContextSelect from './DataContextSelect';
+import DataContextSelect, { loadDataContextOptions } from './DataContextSelect';
 import {
   curatorValidationDataContext,
   hidesDataContextPulldown,
@@ -57,6 +57,23 @@ export default function CellValidationStrip({
     const defaultSpecies = defCurie
       ? { curie: defCurie, name: speciesName(curieToNameTaxon, defCurie) }
       : null;
+    // The curator's own verdict keeps its term unless they change it here, if
+    // the ontology still offers it (not a retired or a grouping term, nor one
+    // left from before the SCRUM-6815 backfill); otherwise, and for a new
+    // verdict, the MOD's default (ATP:0000406 for WB).
+    const fallbackContext = curatorValidationDataContext(accessLevelMod);
+    const storedContext =
+      myExisting && !myExisting.entity ? myExisting.data_context : null;
+    if (storedContext && storedContext !== fallbackContext) {
+      loadDataContextOptions().then((options) => {
+        if ((options || []).some((o) => o.curie === storedContext)) return;
+        setPending((s) =>
+          s && s.status === 'editing' && s.dataContext === storedContext
+            ? { ...s, dataContext: fallbackContext }
+            : s
+        );
+      });
+    }
     setPending({
       kind,
       note: '',
@@ -66,11 +83,7 @@ export default function CellValidationStrip({
       curTag: '',
       curNote: '',
       species: defaultSpecies,
-      // The curator's own verdict keeps its term unless they change it here;
-      // a new one starts from the MOD's default (ATP:0000406 for WB).
-      dataContext:
-        (myExisting && !myExisting.entity && myExisting.data_context) ||
-        curatorValidationDataContext(accessLevelMod),
+      dataContext: storedContext || fallbackContext,
     });
   };
   const closeConfirm = () => setPending(null);
