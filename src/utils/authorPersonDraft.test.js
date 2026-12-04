@@ -1,6 +1,12 @@
 import {
-  normalizeNameForMatch,
-  matchQueryForAuthor,
+  chunkIds,
+  MATCH_CHUNK_SIZE,
+  reasonLabels,
+  candidateBadges,
+  warningLabels,
+  nameFrequencyLine,
+  matchUpdate,
+  authorsNeedingMatches,
   stagedInstitutionsFromAuthors,
   draftFromAuthor,
   validateDraft,
@@ -18,48 +24,173 @@ import {
   AUTHOR_PERSON_DONE,
 } from './authorPersonDraft';
 
-describe('normalizeNameForMatch', () => {
-  // Ports person_editor.cgi's key normalization so v1 matching and the eventual
-  // aka_hash matcher agree on what "the same name" means.
-  test('lowercases, strips commas and periods, and turns underscores into spaces', () => {
-    expect(normalizeNameForMatch('Doe, A.J.')).toBe('doe aj');
-    expect(normalizeNameForMatch('van_Dyke')).toBe('van dyke');
+describe('chunkIds', () => {
+  test('splits ids into ordered chunks of the given size', () => {
+    expect(chunkIds([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
   });
 
-  test('strips accents so Müller and Muller match', () => {
-    expect(normalizeNameForMatch('Müller')).toBe('muller');
-    expect(normalizeNameForMatch('Peña')).toBe('pena');
-    expect(normalizeNameForMatch('Öztürk')).toBe('ozturk');
+  test('returns no chunks for no ids', () => {
+    expect(chunkIds([], 25)).toEqual([]);
   });
 
-  test('collapses runs of whitespace and trims the ends', () => {
-    expect(normalizeNameForMatch('  Ann   Doe  ')).toBe('ann doe');
-  });
-
-  test('returns an empty string for null, undefined and blank input', () => {
-    expect(normalizeNameForMatch(null)).toBe('');
-    expect(normalizeNameForMatch(undefined)).toBe('');
-    expect(normalizeNameForMatch('   ')).toBe('');
+  test('chunks of 25 by default size constant', () => {
+    expect(MATCH_CHUNK_SIZE).toBe(25);
+    const ids = Array.from({ length: 60 }, (_, i) => i);
+    expect(chunkIds(ids, MATCH_CHUNK_SIZE).map((c) => c.length)).toEqual([25, 25, 10]);
   });
 });
 
-describe('matchQueryForAuthor', () => {
-  test('uses last_name when the author has one', () => {
-    expect(matchQueryForAuthor({ last_name: 'Doe', first_name: 'Ann' })).toBe('doe');
+describe('reasonLabels', () => {
+  test('turns API reasons into curator-facing text, in order', () => {
+    expect(reasonLabels(['orcid', 'name_initial', 'lab', 'previously_unlinked']))
+      .toEqual(['ORCID match', 'initial matches', 'same lab as a co-author',
+        'a curator unlinked this before']);
   });
 
-  test('falls back to the final word of name when last_name is absent', () => {
-    // Authors imported from PubMed often carry only `name`.
-    expect(matchQueryForAuthor({ name: 'Ann J Doe' })).toBe('doe');
+  test('marks a same-initial person whose first name differs', () => {
+    expect(reasonLabels(['name_differs'])).toEqual(['first name differs']);
   });
 
-  test('reads the surname before the comma when name is "Last, First"', () => {
-    expect(matchQueryForAuthor({ name: 'Doe, Ann J' })).toBe('doe');
+  test('passes an unknown reason through unchanged', () => {
+    expect(reasonLabels(['some_new_reason'])).toEqual(['some_new_reason']);
   });
 
-  test('returns an empty string when there is nothing to search on', () => {
-    expect(matchQueryForAuthor({})).toBe('');
-    expect(matchQueryForAuthor(null)).toBe('');
+  test('handles a missing list', () => {
+    expect(reasonLabels(undefined)).toEqual([]);
+  });
+});
+
+describe('candidateBadges', () => {
+  test('lists the reasons, then shared papers and earlier links when there are any', () => {
+    expect(candidateBadges({ reasons: ['name_full', 'lab'], coauthor_papers: 3, prior_links: 1 }))
+      .toEqual(['first name matches', 'same lab as a co-author', '3 papers with co-authors',
+        'linked under this name once before']);
+  });
+
+  test('pluralizes earlier links and leaves out zero counts', () => {
+    expect(candidateBadges({ reasons: ['name_initial'], coauthor_papers: 0, prior_links: 8 }))
+      .toEqual(['initial matches', 'linked under this name 8 times before']);
+    expect(candidateBadges({ reasons: [], coauthor_papers: 1, prior_links: 0 }))
+      .toEqual(['1 paper with co-authors']);
+  });
+
+  test('handles a missing candidate', () => {
+    expect(candidateBadges(undefined)).toEqual([]);
+  });
+
+  test('shows a repeated reason once, so each badge has its own key', () => {
+    expect(candidateBadges({ reasons: ['orcid', 'orcid', 'name_full'] }))
+      .toEqual(['ORCID match', 'first name matches']);
+  });
+});
+
+describe('warningLabels', () => {
+  test('explains a shared ORCID', () => {
+    expect(warningLabels(['orcid_shared_on_paper'])).toEqual([
+      'This ORCID is on another author of this paper too; it was not linked automatically.',
+    ]);
+  });
+
+  test('passes an unknown warning through unchanged', () => {
+    expect(warningLabels(['other'])).toEqual(['other']);
+  });
+
+  test('shows a repeated warning once', () => {
+    expect(warningLabels(['orcid_shared_on_paper', 'orcid_shared_on_paper'])).toHaveLength(1);
+  });
+});
+
+describe('authorsNeedingMatches', () => {
+  const authors = [
+    { author_id: 1, person_id: 7 },
+    { author_id: 2 },
+    { author_id: 3, person_curie: 'AGRKB:P3' },
+    { author_id: 4 },
+  ];
+
+  test('lists the unlinked authors, in order, when the curator can edit', () => {
+    expect(authorsNeedingMatches(authors, true)).toEqual([2, 4]);
+  });
+
+  test('asks for nothing when the paper is locked for this curator', () => {
+    // Not in author-person curation, or the curator's MOD has no such workflow:
+    // suggestions could not be used, so they are not fetched.
+    expect(authorsNeedingMatches(authors, false)).toEqual([]);
+  });
+});
+
+describe('matchUpdate', () => {
+  const jane = { curie: 'AGRKB:P1', display_name: 'Jane Doe' };
+  const result = {
+    author_id: 11,
+    candidates: [{ person: jane, reasons: ['name_full'], coauthor_papers: 0, prior_links: 0 }],
+    candidate_total: 3,
+    name_frequency: 5,
+    warnings: ['orcid_shared_on_paper'],
+  };
+
+  test('stores the people, badges and counts of each answered author', () => {
+    const update = matchUpdate([11], [result]);
+    expect(update.matches).toEqual({ 11: [jane] });
+    expect(update.state).toEqual({ 11: 'done' });
+    expect(update.info[11]).toEqual({
+      badges: { 'AGRKB:P1': ['first name matches'] },
+      total: 3,
+      nameFrequency: 5,
+      warnings: ['orcid_shared_on_paper'],
+    });
+    expect(update.people).toEqual([jane]);
+  });
+
+  test('marks an author the response left out as failed, not still searching', () => {
+    const update = matchUpdate([11, 12], [result]);
+    expect(update.state).toEqual({ 11: 'done', 12: 'error' });
+    expect(update.matches[12]).toEqual([]);
+  });
+
+  test('marks every author failed when the response is not a list', () => {
+    expect(matchUpdate([11, 12], { detail: 'oops' }).state).toEqual({ 11: 'error', 12: 'error' });
+    expect(matchUpdate([11], null).state).toEqual({ 11: 'error' });
+  });
+
+  test('clears what an earlier search showed for a failed author', () => {
+    // A failed retry must not leave the earlier warnings and name count on the row.
+    expect(matchUpdate([11], null).info).toEqual({ 11: null });
+  });
+
+  test('ignores answers for authors that were not asked about', () => {
+    const update = matchUpdate([12], [result]);
+    expect(update.state).toEqual({ 12: 'error' });
+    expect(update.matches[11]).toBeUndefined();
+  });
+
+  test('skips a candidate without a person curie', () => {
+    const update = matchUpdate([11], [{ ...result, candidates: [{ reasons: [] }, ...result.candidates] }]);
+    expect(update.matches[11]).toEqual([jane]);
+  });
+});
+
+describe('nameFrequencyLine', () => {
+  test('counts people sharing the surname and given initial', () => {
+    expect(nameFrequencyLine({ last_name: 'Wang', first_name: 'Xiaofei' }, 166))
+      .toBe('166 people named Wang X');
+  });
+
+  test('is singular for one person', () => {
+    expect(nameFrequencyLine({ last_name: 'Doe', first_initial: 'J' }, 1)).toBe('1 person named Doe J');
+  });
+
+  test('leaves out the initial when the author has none', () => {
+    expect(nameFrequencyLine({ last_name: 'Doe' }, 3)).toBe('3 people named Doe');
+  });
+
+  test('uses the full name when the author has no last name', () => {
+    expect(nameFrequencyLine({ name: 'Doe AJ', last_name: null, first_name: null }, 2))
+      .toBe('2 people named Doe AJ');
+  });
+
+  test('is empty when nobody shares the name', () => {
+    expect(nameFrequencyLine({ last_name: 'Doe', first_name: 'Ann' }, 0)).toBe('');
   });
 });
 

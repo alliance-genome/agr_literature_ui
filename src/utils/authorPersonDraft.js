@@ -5,43 +5,121 @@
 // objects, validating a draft against what POST /person/ will actually accept,
 // and turning a draft into its payloads.
 
-// Ports the name normalization person_editor.cgi applies before looking a name up
-// in two_aka_hash.json: trim, drop commas and periods, underscores become spaces,
-// unaccent, lowercase. Keeping the same rule here means the v1 by_name matcher and
-// the eventual aka_hash matcher agree on what counts as the same name.
-//
-// NFD decomposition covers the accents that actually appear in author lists
-// (ü é ñ ö à). It does not decompose ø, ł or đ -- Text::Unaccent does. Those fall
-// through as themselves rather than matching their unaccented form.
-export const normalizeNameForMatch = (value) => {
-  if (value === null || value === undefined) return '';
-  return String(value)
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[,.]/g, '')
-    .replace(/_/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+// Possible people for each author come from POST /person/candidates_for_authors,
+// which does the matching server-side (SCRUM-6571). The panel asks for a reference's
+// unlinked authors in chunks, a few chunks at a time, so a long author list fills in
+// top down and one failed request only costs its own rows.
+export const MATCH_CHUNK_SIZE = 25;
+
+export const chunkIds = (ids, size) => {
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += size) chunks.push(ids.slice(i, i + size));
+  return chunks;
 };
 
+// Why a person was suggested, in curator words. The API's reason codes follow the
+// SCRUM-6488 rule table; an unknown code shows as itself so a reason added to the
+// API later is still visible before the UI learns its wording.
+const REASON_LABELS = {
+  orcid: 'ORCID match',
+  email: 'email match',
+  orcid_last_name_mismatch: 'ORCID match, different surname',
+  email_last_name_mismatch: 'email match, different surname',
+  email_orcid_conflict: 'email match, ORCID differs',
+  email_ambiguous_person: 'email shared by several people',
+  name_full: 'first name matches',
+  name_prefix: 'first name partly matches',
+  name_initial: 'initial matches',
+  surname_only: 'surname only',
+  name_differs: 'first name differs',
+  lab: 'same lab as a co-author',
+  lineage: 'lineage with a co-author',
+  middle_conflict: 'middle initial differs',
+  previously_unlinked: 'a curator unlinked this before',
+};
+
+export const reasonLabels = (reasons) => (reasons || []).map((r) => REASON_LABELS[r] || r);
+
+// Everything shown beside a suggested person: why it was suggested, then how often
+// it has appeared with this paper's linked people and under this author's name.
+export const candidateBadges = (candidate) => {
+  if (!candidate) return [];
+  const badges = reasonLabels(candidate.reasons);
+  const papers = candidate.coauthor_papers || 0;
+  const links = candidate.prior_links || 0;
+  if (papers) badges.push(`${papers} ${papers === 1 ? 'paper' : 'papers'} with co-authors`);
+  if (links) badges.push(`linked under this name ${links === 1 ? 'once' : `${links} times`} before`);
+  // Each badge is keyed by its text, so a reason sent twice is shown once.
+  return [...new Set(badges)];
+};
+
+const WARNING_LABELS = {
+  orcid_shared_on_paper:
+    'This ORCID is on another author of this paper too; it was not linked automatically.',
+};
+
+export const warningLabels = (warnings) => [...new Set((warnings || []).map((w) => WARNING_LABELS[w] || w))];
+
 /**
- * The string to send to GET /person/by_name for an author's possible matches.
- *
- * Surname only: by_name is an ILIKE '%q%' over display_name and person_name's
- * first/middle/last, so a surname is the widest net that still means something.
- * Narrowing it here would drop exactly the aka cases the real matcher exists to
- * find.
+ * The author ids to ask /person/candidates_for_authors about, in author order: the
+ * unlinked authors, or none when the curator cannot edit this paper (it is not in
+ * author-person curation, or their MOD has no such workflow), since suggestions
+ * they cannot act on are a fetch for nothing.
  */
-export const matchQueryForAuthor = (author) => {
-  if (!author) return '';
-  if (author.last_name) return normalizeNameForMatch(author.last_name);
-  const name = (author.name === null || author.name === undefined) ? '' : String(author.name);
-  if (!name.trim()) return '';
-  // "Doe, Ann J" puts the surname first; split before normalizing, which strips commas.
-  if (name.includes(',')) return normalizeNameForMatch(name.split(',')[0]);
-  const words = normalizeNameForMatch(name).split(' ').filter(Boolean);
-  return words.length ? words[words.length - 1] : '';
+export const authorsNeedingMatches = (authors, editable) => (editable
+  ? (authors || []).filter((a) => !(a.person_id || a.person_curie)).map((a) => a.author_id)
+  : []);
+
+/**
+ * What one /person/candidates_for_authors answer means for each author it was asked
+ * about: the people to suggest, what to show beside them, and the row's state.
+ *
+ * Every requested author ends up 'done' or 'error', so no row is left searching. An
+ * author missing from the answer, or every author when the answer is not a list, is
+ * 'error' with no people and null info -- clearing what an earlier search showed, so
+ * a failed retry does not keep stale warnings or name counts. `people` is every
+ * suggested person record, for the compare panel.
+ */
+export const matchUpdate = (requestedIds, data) => {
+  const answered = {};
+  for (const result of Array.isArray(data) ? data : []) {
+    if (result && result.author_id != null) answered[result.author_id] = result;
+  }
+  const update = { matches: {}, info: {}, state: {}, people: [] };
+  for (const id of requestedIds) {
+    const result = answered[id];
+    if (!result) {
+      update.matches[id] = [];
+      update.info[id] = null;
+      update.state[id] = 'error';
+      continue;
+    }
+    const candidates = (result.candidates || []).filter((c) => c && c.person && c.person.curie);
+    update.matches[id] = candidates.map((c) => c.person);
+    update.info[id] = {
+      badges: Object.fromEntries(candidates.map((c) => [c.person.curie, candidateBadges(c)])),
+      total: result.candidate_total || 0,
+      nameFrequency: result.name_frequency || 0,
+      warnings: result.warnings || [],
+    };
+    update.state[id] = 'done';
+    update.people.push(...update.matches[id]);
+  }
+  return update;
+};
+
+// How common the author's name is among existing people, so a curator can weigh a
+// name-only match: "166 people named Wang X" means little, "1 person" means a lot.
+export const nameFrequencyLine = (author, nameFrequency) => {
+  if (!nameFrequency) return '';
+  const surname = (author && (author.last_name || '')).trim();
+  const given = (author && (author.first_name || author.first_initial || '')).trim();
+  // An author with only a full name ("Doe AJ") has no last name to show; the server may
+  // have read either word as the surname, so show the name as written.
+  const name = surname
+    ? [surname, given ? given[0].toUpperCase() : ''].filter(Boolean).join(' ')
+    : ((author && author.name) || '').trim();
+  return `${nameFrequency} ${nameFrequency === 1 ? 'person' : 'people'} named ${name}`;
 };
 
 /**

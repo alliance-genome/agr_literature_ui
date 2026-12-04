@@ -21,7 +21,7 @@ import { orderedAuthors } from '../../utils/authorOrdering';
 import { mainFilesForCurator } from '../../utils/mainReferenceFiles';
 import {
   stagedInstitutionsFromAuthors, appendStagedInstitution, draftFromAuthor,
-  matchQueryForAuthor, validateDraft, buildCommitPlan, suggestWorkflowStatus,
+  chunkIds, MATCH_CHUNK_SIZE, matchUpdate, authorsNeedingMatches, validateDraft, buildCommitPlan, suggestWorkflowStatus,
   relinksSamePerson, duplicatePersonErrors,
   keepsExistingLink, AUTHOR_PERSON_PROCESS_ATP, AUTHOR_PERSON_DONE,
 } from '../../utils/authorPersonDraft';
@@ -30,9 +30,9 @@ import {
   biblioQueryReferenceCurie, fetchReferenceFiles, downloadReferencefile,
 } from '../../actions/biblioActions';
 
-// Matches are fetched for every author as the page opens. Three at a time keeps a
-// fifty-author reference from opening fifty sockets at once while still finishing
-// a normal paper's authors in about the time it takes to read the staging area.
+// Matches are fetched for every unlinked author as the page opens, in chunks of
+// MATCH_CHUNK_SIZE authors. Three chunks at a time keeps a long author list from
+// opening many sockets at once while a normal paper is a single request.
 const MATCH_CONCURRENCY = 3;
 
 const BiblioPerson = () => {
@@ -62,6 +62,9 @@ const BiblioPerson = () => {
 
   const [matches, setMatches] = useState({});
   const [matchState, setMatchState] = useState({});
+  // Per author: why each candidate was suggested (badges by curie), how many matched
+  // before the server's cap, how common the name is, and any warnings.
+  const [matchInfo, setMatchInfo] = useState({});
   const [personDetails, setPersonDetails] = useState({});
   const [showAll, setShowAll] = useState({});
   // Possible people are a count until asked for: a dozen authors each listing eight
@@ -170,84 +173,79 @@ const BiblioPerson = () => {
     return () => { cancelled = true; };
   }, [referenceCurie, accessLevel]);
 
-  // Possible people for one author, fetched on demand. Linked authors get none at
-  // open (the row shows the link instead), so staging an unlink is what asks for them.
-  const fetchMatchesFor = useCallback(async (authorId) => {
-    const author = authors.find((a) => a.author_id === authorId);
-    const query = author ? matchQueryForAuthor(author) : '';
-    if (!query) {
-      setMatches((m) => ({ ...m, [authorId]: [] }));
-      setMatchState((s) => ({ ...s, [authorId]: 'done' }));
-      return;
-    }
-    setMatchState((s) => ({ ...s, [authorId]: 'loading' }));
-    try {
-      const res = await api.get('/person/by_name?name=' + encodeURIComponent(query));
-      if (!mounted.current) return;
-      const found = Array.isArray(res.data) ? res.data.filter((p) => p && p.curie) : [];
-      setMatches((m) => ({ ...m, [authorId]: found }));
-      setMatchState((s) => ({ ...s, [authorId]: 'done' }));
+  // Possible people come ranked from the server, each with why it was suggested
+  // (SCRUM-6571). The records are whole people, so the compare panel already has
+  // what it needs and never has to fetch a person the curator can see.
+  const fetchCandidates = useCallback(async (authorIds) => {
+    const res = await api.post('/person/candidates_for_authors', { author_ids: authorIds });
+    return res.data;
+  }, []);
+
+  // Every requested author leaves 'loading': an author the answer leaves out is marked
+  // failed (with retry), and a failure clears what an earlier search showed.
+  const storeCandidates = useCallback((authorIds, data) => {
+    const update = matchUpdate(authorIds, data);
+    setMatches((m) => ({ ...m, ...update.matches }));
+    setMatchInfo((i) => ({ ...i, ...update.info }));
+    setMatchState((s) => ({ ...s, ...update.state }));
+    if (update.people.length > 0) {
       setPersonDetails((d) => {
         const next = { ...d };
-        for (const person of found) next[person.curie] = person;
+        for (const person of update.people) next[person.curie] = person;
         return next;
       });
+    }
+  }, []);
+
+  const markMatchError = useCallback((authorIds) => storeCandidates(authorIds, null), [storeCandidates]);
+
+  // Possible people for one author, fetched on demand: the row's retry, and staging
+  // the unlink of a linked author (who gets none at open -- the row shows the link).
+  const fetchMatchesFor = useCallback(async (authorId) => {
+    setMatchState((s) => ({ ...s, [authorId]: 'loading' }));
+    try {
+      const data = await fetchCandidates([authorId]);
+      if (!mounted.current) return;
+      storeCandidates([authorId], data);
     } catch (error) {
       console.error('person match error:', error);
       if (!mounted.current) return;
-      setMatches((m) => ({ ...m, [authorId]: [] }));
-      setMatchState((s) => ({ ...s, [authorId]: 'error' }));
+      markMatchError([authorId]);
     }
-  }, [authors]);
+  }, [fetchCandidates, storeCandidates, markMatchError]);
 
-  // Possible people for every author, surname only. Narrowing the query here would
-  // drop exactly the aka cases a real matcher exists to find, so the list is wide
-  // and the row caps what it shows.
+  // Nothing may change unless the reference is in author-person curation for this MOD.
+  const editable = statusLoad === 'ready' && storedStatus !== null;
+
+  // Possible people for every unlinked author, in chunks of MATCH_CHUNK_SIZE taken in
+  // author order, a few chunks at a time: rows fill top down, and a failed chunk only
+  // marks its own authors. Nothing is fetched until the status says the curator can
+  // edit: a linked author shows the link, and a locked paper could not use them.
   useEffect(() => {
     let cancelled = false;
-    // An author who already has a person needs no suggestions -- the screen shows the
-    // link instead of the list, so searching for candidates would be work nobody sees.
-    const queue = authors
-      .filter((author) => !(author.person_id || author.person_curie))
-      .map((author) => ({ author, query: matchQueryForAuthor(author) }));
-    setMatchState(Object.fromEntries(queue.map(({ author }) => [author.author_id, 'loading'])));
+    const ids = authorsNeedingMatches(authors, editable);
+    const queue = chunkIds(ids, MATCH_CHUNK_SIZE);
+    setMatchState(Object.fromEntries(ids.map((id) => [id, 'loading'])));
 
     const worker = async () => {
       while (queue.length > 0) {
-        const { author, query } = queue.shift();
+        const chunk = queue.shift();
         if (cancelled) return;
-        if (!query) {
-          if (!cancelled && mounted.current) {
-            setMatches((m) => ({ ...m, [author.author_id]: [] }));
-            setMatchState((s) => ({ ...s, [author.author_id]: 'done' }));
-          }
-          continue;
-        }
         try {
-          const res = await api.get('/person/by_name?name=' + encodeURIComponent(query));
+          const data = await fetchCandidates(chunk);
           if (cancelled || !mounted.current) return;
-          const found = Array.isArray(res.data) ? res.data.filter((p) => p && p.curie) : [];
-          setMatches((m) => ({ ...m, [author.author_id]: found }));
-          setMatchState((s) => ({ ...s, [author.author_id]: 'done' }));
-          // by_name returns whole person records, so the compare panel already has
-          // what it needs and never has to fetch a person the curator can see.
-          setPersonDetails((d) => {
-            const next = { ...d };
-            for (const person of found) next[person.curie] = person;
-            return next;
-          });
+          storeCandidates(chunk, data);
         } catch (error) {
           console.error('person match error:', error);
           if (cancelled || !mounted.current) return;
-          setMatches((m) => ({ ...m, [author.author_id]: [] }));
-          setMatchState((s) => ({ ...s, [author.author_id]: 'error' }));
+          markMatchError(chunk);
         }
       }
     };
 
     Promise.all(Array.from({ length: MATCH_CONCURRENCY }, worker));
     return () => { cancelled = true; };
-  }, [authors]);
+  }, [authors, editable, fetchCandidates, storeCandidates, markMatchError]);
 
   // Picking the person an author is already linked to, after staging that link's
   // removal, means keep the link: restore it rather than stage an unlink and a relink
@@ -455,8 +453,6 @@ const BiblioPerson = () => {
   }
 
   const authorDrafts = authors.map((a) => drafts[a.author_id]);
-  // Nothing may change unless the reference is in author-person curation for this MOD.
-  const editable = statusLoad === 'ready' && storedStatus !== null;
 
   // From the plan itself rather than counting drafts in link/create mode, so the
   // button promises exactly what the commit will do. Counting modes said "Commit 4"
@@ -692,6 +688,7 @@ const BiblioPerson = () => {
         drafts={drafts}
         matches={matches}
         matchState={matchState}
+        matchInfo={matchInfo}
         personDetails={personDetails}
         errorsByAuthor={errorsByAuthor}
         results={results}
@@ -714,6 +711,7 @@ const BiblioPerson = () => {
         onDraftChange={onDraftChange}
         onToggleShowAll={onToggleShowAll}
         onToggleMatches={onToggleMatches}
+        onRetryMatches={fetchMatchesFor}
         onToggleUnlink={onToggleUnlink}
         availableAuthors={availableAuthors}
         stubAssignments={stubAssignments}
