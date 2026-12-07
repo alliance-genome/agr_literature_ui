@@ -870,11 +870,13 @@ export const formatFileSize = (bytes) => {
   const units = ['KB', 'MB', 'GB', 'TB'];
   let size = bytes / 1024;
   let unit = 0;
-  while (size >= 1024 && unit < units.length - 1) {
+  // move up a unit on the rounded value, so 1023.6 KB reads 1.0 MB, not 1024 KB
+  while (Math.round(size) >= 1024 && unit < units.length - 1) {
     size /= 1024;
     unit += 1;
   }
-  return `${size < 10 ? size.toFixed(1) : Math.round(size)} ${units[unit]}`;
+  // one decimal only while it still rounds below 10, so 9.96 KB reads 10 KB, not 10.0 KB
+  return `${size < 9.95 ? size.toFixed(1) : Math.round(size)} ${units[unit]}`;
 };
 
 export const reffileCompareFn = (a, b) => {

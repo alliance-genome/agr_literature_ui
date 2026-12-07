@@ -218,4 +218,11 @@ describe('formatFileSize (SCRUM-6867)', () => {
     expect(formatFileSize(913 * 1024 * 1024)).toBe('913 MB');
     expect(formatFileSize(2 * 1024 ** 3)).toBe('2.0 GB');
   });
+
+  it('moves to the next unit or drops the decimal when rounding reaches it', () => {
+    expect(formatFileSize(Math.round(1023.6 * 1024))).toBe('1.0 MB');
+    expect(formatFileSize(Math.round(1023.4 * 1024))).toBe('1023 KB');
+    expect(formatFileSize(Math.round(9.96 * 1024))).toBe('10 KB');
+    expect(formatFileSize(Math.round(9.94 * 1024))).toBe('9.9 KB');
+  });
 });
