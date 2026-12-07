@@ -862,6 +862,21 @@ export const BiblioCitationDisplay = ({ extraLabelContent }) => {
 //  return 0;
 // }
 
+// SCRUM-6867: a file's size in bytes (as served, uncompressed) for the file list;
+// unknown (null) for files the size backfill has not reached yet.
+export const formatFileSize = (bytes) => {
+  if (bytes === null || bytes === undefined) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let size = bytes / 1024;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  return `${size < 10 ? size.toFixed(1) : Math.round(size)} ${units[unit]}`;
+};
+
 export const reffileCompareFn = (a, b) => {
   // Sort order: main first, then supplement, then user_submitted, then others (figure, etc.) at the end
   const fileClassOrder = { 'main': 0, 'supplement': 1, 'user_submitted': 2 };
@@ -1211,7 +1226,11 @@ const FileEditor = ({ onFileStatusChange }) => {
         <Row key={`${fieldName} ${index}`} className="Row-general" xs={2} md={4} lg={12}>
           <Col className={`Col-general Col-display-left`} lg={{ span: 2 }}>{referenceFile.file_class}</Col>
           <Col className="Col-general Col-display" lg={{ span: 3 }}>{referencefileValue}</Col>
-          <Col className="Col-general Col-display" lg={{ span: 3 }}>{convertedFilesDisplay}</Col>
+          <Col className="Col-general Col-display" lg={{ span: 1 }}
+               title={referenceFile.file_size == null ? '' : `${referenceFile.file_size.toLocaleString()} bytes`}>
+            {formatFileSize(referenceFile.file_size)}
+          </Col>
+          <Col className="Col-general Col-display" lg={{ span: 2 }}>{convertedFilesDisplay}</Col>
           <Col className="Col-general Col-display" lg={{ span: 1 }}>{source}</Col>
           <Col className="Col-general Col-display" lg={{ span: 1 }}>
             <Form.Control
@@ -1288,7 +1307,8 @@ const FileEditor = ({ onFileStatusChange }) => {
     <Row key={`${fieldName} header`} className="Row-general" xs={2} md={4} lg={12}>
       <Col className="Col-general Col-display-left" lg={{ span: 2 }}><strong>File Class</strong></Col>
       <Col className="Col-general Col-display" lg={{ span: 3 }}><strong>File Name</strong></Col>
-      <Col className="Col-general Col-display" lg={{ span: 3 }}><strong>Converted Files</strong></Col>
+      <Col className="Col-general Col-display" lg={{ span: 1 }}><strong>Size</strong></Col>
+      <Col className="Col-general Col-display" lg={{ span: 2 }}><strong>Converted Files</strong></Col>
       <Col className="Col-general Col-display" lg={{ span: 1 }}><strong>Source</strong></Col>
       <Col className="Col-general Col-display" lg={{ span: 1 }}><strong>PDF Type</strong></Col>
       <Col className="Col-general Col-display" lg={{ span: 1 }}><strong>File Publication Status</strong></Col>
