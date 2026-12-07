@@ -91,10 +91,14 @@ export const mergeAuthors = (ref1Curie, plan) => async (dispatch) => {
   const report = reporter(dispatch, 'MERGE_BUTTON_API_DISPATCH', { mergeType: 'mergeData' });
   const call = caller(report);
 
+  // Every call here is sent one at a time, never in parallel: each one also updates the references
+  // involved, and concurrent requests on the same reference rows can deadlock (SCRUM-7076).
+
   // 1. deletes first: they free the orders the final flatten wants to hand out
-  const deleteResults = await Promise.all(plan.deletes.map(
-    (entry) => call('author/' + entry.author_id, 'DELETE', null),
-  ));
+  const deleteResults = [];
+  for (const entry of plan.deletes) {
+    deleteResults.push(await call('author/' + entry.author_id, 'DELETE', null));
+  }
 
   // Unlike the editor, merge stops here on a failure. Parking the keepers while a discarded
   // author still holds a low order would make the final flatten collide with an author the
@@ -114,10 +118,11 @@ export const mergeAuthors = (ref1Curie, plan) => async (dispatch) => {
 
   // 3. reparent reference 2's transfers into the freed low range; the payload deliberately
   //    carries no author_order, which PATCH rejects with a 422
-  const reparentResults = await Promise.all(plan.reparents.map(
-    (entry) => call('author/' + entry.author_id, 'PATCH', entry.payload)
-      .then((result) => ({ ...result, author_id: entry.author_id })),
-  ));
+  const reparentResults = [];
+  for (const entry of plan.reparents) {
+    const result = await call('author/' + entry.author_id, 'PATCH', entry.payload);
+    reparentResults.push({ ...result, author_id: entry.author_id });
+  }
   const failedTransfers = new Set(
     reparentResults.filter((result) => !result.ok).map((result) => result.author_id),
   );

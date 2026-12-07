@@ -26,7 +26,7 @@ import { splitCurie } from './biblio/BiblioEditor';
 import { comcorMapping } from './biblio/BiblioEditor';
 
 import { buildMergeAuthorPlan, mergeAuthorPlanCallCount, describeMergePersonConflicts } from '../utils/authorOrdering';
-import { mergeAuthors } from '../actions/authorOrderActions';
+import { mergeTransferData } from '../actions/mergeActions';
 
 import Container from 'react-bootstrap/Container';
 import Row from 'react-bootstrap/Row';
@@ -905,12 +905,9 @@ const MergeSubmitDataTransferUpdateButton = () => {
     for (const arrayData of forApiArray.values()) {
       arrayData.unshift('mergeData');
       arrayData.unshift(accessToken)
-      dispatch(mergeButtonApiDispatch(arrayData))
     }
-
-    if (authorCallCount > 0) {
-      dispatch(mergeAuthors(referenceMeta1['referenceJson']['curie'], authorPlan));
-    }
+    // one request at a time, then the authors: parallel transfers deadlock on the reference rows (SCRUM-7076)
+    dispatch(mergeTransferData(forApiArray, referenceMeta1['referenceJson']['curie'], authorPlan, authorCallCount));
 
   } // function mergeReferences()
 

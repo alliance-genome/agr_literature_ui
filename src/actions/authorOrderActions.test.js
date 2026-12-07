@@ -435,3 +435,58 @@ describe('errorMessage shapes reaching the update alert', () => {
     expect(message).toContain('author/1');
   });
 });
+
+// SCRUM-7076: concurrent requests on the same references deadlock in the database, so the merge
+// sends each author call only after the previous one has finished.
+describe('mergeAuthors sends one request at a time', () => {
+  let pending;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    api.request.mockReset();
+    pending = [];
+    api.request.mockImplementation(() => new Promise((resolve) => {
+      pending.push(() => resolve({ status: 200, data: {} }));
+    }));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const settle = async () => { for (let i = 0; i < 5; i++) { await Promise.resolve(); } };
+
+  const requests = () => api.request.mock.calls.map(([cfg]) => `${cfg.method} ${cfg.url}`);
+
+  test('each delete and each reparent waits for the previous request', async () => {
+    const plan = {
+      deletes: [{ author_id: 'A2' }, { author_id: 'B2' }],
+      parkOrdering: null,
+      reparents: [
+        { author_id: 'B1', payload: { reference_curie: 'AGRKB:R1' } },
+        { author_id: 'B3', payload: { reference_curie: 'AGRKB:R1' } },
+      ],
+      finalOrdering: [
+        { author_id: 'B1', author_order: 1 },
+        { author_id: 'B3', author_order: 2 },
+      ],
+      needsFlatten: true,
+    };
+    const done = mergeAuthors('AGRKB:R1', plan)(jest.fn());
+    const expected = [
+      'DELETE /author/A2',
+      'DELETE /author/B2',
+      'PATCH /author/B1',
+      'PATCH /author/B3',
+      'POST /author/reorder',
+    ];
+    for (let i = 0; i < expected.length; i++) {
+      await settle();
+      // only one request is in flight: the next goes out once this one is answered
+      expect(requests()).toEqual(expected.slice(0, i + 1));
+      pending[i]();
+    }
+    await done;
+    expect(requests()).toEqual(expected);
+  });
+});
