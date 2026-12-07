@@ -6,6 +6,7 @@ import { api } from "../api";
 import { isSuccess } from "../api/httpStatus";
 
 import { generateRelationsSimple } from './biblioActions';
+import { mergeAuthors } from './authorOrderActions';
 
 export const changeFieldInput = (e, object, key1) => {
   // console.log('merge action change field array reference json ' + e.target.id + ' to ' + e.target.value);
@@ -316,7 +317,22 @@ export const mergeButtonApiDispatch = (updateArrayData) => dispatch => {
       }, 500);
     }
   };
-  createUpdateButtonMerge();
+  // returned so a caller can wait for the request (mergeTransferData); fire-and-forget callers ignore it
+  return createUpdateButtonMerge();
+};
+
+// Sends a merge's transfer requests one at a time, then the author phase. Not in parallel on
+// purpose: each request also updates the references it touches, and two concurrent requests that
+// lock the same two reference rows in opposite order deadlock, failing one of them and leaving the
+// merge half-done (SCRUM-7076, as the workflow tag merge found in SCRUM-6845). A failed request is
+// reported like any other and the rest are still sent, so a rerun of the merge picks up what is left.
+export const mergeTransferData = (forApiArray, ref1Curie, authorPlan, authorCallCount) => async (dispatch) => {
+  for (const arrayData of forApiArray) {
+    await dispatch(mergeButtonApiDispatch(arrayData));
+  }
+  if (authorCallCount > 0) {
+    await dispatch(mergeAuthors(ref1Curie, authorPlan));
+  }
 };
 
 export const setMergeCompleting = (payload) => {
