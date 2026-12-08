@@ -1,4 +1,5 @@
 import {
+  formatFileSize,
   getConvertedFilesMap,
   getConvertedFileClasses,
   getConvertedFileEntries,
@@ -196,5 +197,32 @@ describe('user_submitted files (SCRUM-6817)', () => {
     ];
     expect([...files].sort(reffileCompareFn).map((f) => f.display_name))
       .toEqual(['paper', 'supp1', 'data_a', 'data_b', 'fig1']);
+  });
+});
+
+describe('formatFileSize (SCRUM-6867)', () => {
+  it('is blank when the size is not known yet', () => {
+    expect(formatFileSize(null)).toBe('');
+    expect(formatFileSize(undefined)).toBe('');
+  });
+
+  it('shows bytes below 1 KB', () => {
+    expect(formatFileSize(0)).toBe('0 B');
+    expect(formatFileSize(1023)).toBe('1023 B');
+  });
+
+  it('uses one decimal below 10 and whole numbers above', () => {
+    expect(formatFileSize(1536)).toBe('1.5 KB');
+    expect(formatFileSize(12345)).toBe('12 KB');
+    expect(formatFileSize(3.4 * 1024 * 1024)).toBe('3.4 MB');
+    expect(formatFileSize(913 * 1024 * 1024)).toBe('913 MB');
+    expect(formatFileSize(2 * 1024 ** 3)).toBe('2.0 GB');
+  });
+
+  it('moves to the next unit or drops the decimal when rounding reaches it', () => {
+    expect(formatFileSize(Math.round(1023.6 * 1024))).toBe('1.0 MB');
+    expect(formatFileSize(Math.round(1023.4 * 1024))).toBe('1023 KB');
+    expect(formatFileSize(Math.round(9.96 * 1024))).toBe('10 KB');
+    expect(formatFileSize(Math.round(9.94 * 1024))).toBe('9.9 KB');
   });
 });
