@@ -942,7 +942,8 @@ const METHOD_SUFFIXES = ['_grobid', '_docling', '_marker', '_merged', '_nxml', '
 // "{display_name}_{extension}" (Table_S1.xlsx -> Table_S1_xlsx), so the suffix
 // also names the source's extension (SCRUM-6589). A supplement PDF, an xlsx and
 // a docx can share a display_name; each row shows only its own conversion.
-const OFFICE_EXTENSIONS = ['xlsx', 'xlsm', 'docx', 'docm'];
+// Text supplements (csv / tsv / txt) convert the same way (SCRUM-7074).
+const OFFICE_EXTENSIONS = ['xlsx', 'xlsm', 'docx', 'docm', 'csv', 'tsv', 'txt'];
 const OFFICE_SUFFIXES = OFFICE_EXTENSIONS.map((ext) => `_${ext}`);
 
 const getOfficeSuffix = (displayName) =>
