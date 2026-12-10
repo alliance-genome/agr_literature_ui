@@ -10,6 +10,7 @@ import {
   SEARCH_SET_FACETS_LOADING, SEARCH_SET_DATE_PUBMED_MODIFIED,
   SEARCH_SET_DATE_PUBLISHED, SEARCH_SET_SEARCH_QUERY_FIELDS,
   SEARCH_SET_SORT_BY_PUBLISHED_DATE, SEARCH_SET_PARTIAL_MATCH,
+  SEARCH_SET_FULLTEXT_SCOPE, SEARCH_SET_FULLTEXT_SOURCES, SEARCH_SET_FULLTEXT_INFO,
   SEARCH_SET_DATE_CREATED, SEARCH_SET_CONFIDENCE_SCORE, SEARCH_SET_CROSS_REFERENCE_RESULTS,
   SEARCH_SET_MOD_PREFERENCES_LOADED, SEARCH_SET_APPLY_TO_SINGLE_TAG,
   SEARCH_SET_READY_TO_FACET_SEARCH, SEARCH_REMOVE_DATE_PUBMED_ADDED,
@@ -76,6 +77,11 @@ const initialState = {
   sortByPublishedDate: "relevance",  
   sort_by_published_date_order:"relevance",
   partialMatch:"true",
+  // SCRUM-7110: search scope ('metadata' | 'fulltext' | 'sentence') and what the
+  // API reported about the full-text part of the last search
+  fulltextScope: 'metadata',
+  fulltextSources: ['main', 'supplement'],
+  fulltextInfo: null,
   modPreferencesLoaded:"false",
   applyToSingleTag: true,
   curiePDFIDsMap: {},
@@ -312,6 +318,23 @@ export default function(state = initialState, action) {
         sortByPublishedDate: action.payload.sortByPublishedDate
       }
 
+    case SEARCH_SET_FULLTEXT_SOURCES:
+      return {
+        ...state,
+        fulltextSources: action.payload.fulltextSources
+      };
+    case SEARCH_SET_FULLTEXT_SCOPE:
+      return {
+        ...state,
+        fulltextScope: action.payload.fulltextScope
+      }
+
+    case SEARCH_SET_FULLTEXT_INFO:
+      return {
+        ...state,
+        fulltextInfo: action.payload.fulltextInfo
+      }
+
     case SEARCH_SET_PARTIAL_MATCH:
       return {
         ...state,
@@ -461,6 +484,8 @@ export default function(state = initialState, action) {
             // options
             sortByPublishedDate: p.sortByPublishedDate ?? state.sortByPublishedDate,
             partialMatch: (typeof p.partialMatch !== 'undefined') ? p.partialMatch : state.partialMatch,
+            fulltextScope: p.fulltextScope ?? state.fulltextScope,
+            fulltextSources: p.fulltextSources ?? state.fulltextSources,
 	    applyToSingleTag: (typeof p.applyToSingleTag !== 'undefined') ? p.applyToSingleTag : state.applyToSingleTag,
 
             // advanced Topic query builder (SCRUM-6228)

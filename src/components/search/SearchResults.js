@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {useDispatch, useSelector} from 'react-redux';
 import Container from 'react-bootstrap/Container';
 import Row from 'react-bootstrap/Row';
@@ -6,9 +6,10 @@ import Col from 'react-bootstrap/Col';
 import {Link} from 'react-router-dom';
 import {
     setGetReferenceCurieFlag,
-    setReferenceCurie
+    setReferenceCurie,
+    downloadReferencefile
 } from '../../actions/biblioActions';
-import {Badge, Modal} from 'react-bootstrap';
+import {Badge, Form, Modal} from 'react-bootstrap';
 import {setSearchError, searchXref} from '../../actions/searchActions';
 import Button from 'react-bootstrap/Button';
 import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
@@ -31,7 +32,7 @@ export const joinHighlightFragments = (field, fragments) => {
 
 const MatchingTextBox = (highlight) => {
   return (
-    <div className="searchRow-other"> Matching Text:
+    <div className="searchRow-other"> <span className="search-match-label">Matching metadata:</span>
       <table><tbody>
         {Object.keys(highlight.matches).map((match,index) => (
           <tr><td class="highlight-label">{match}</td><td class="highlight-value" dangerouslySetInnerHTML={{__html: joinHighlightFragments(match, highlight.matches[match])}} /></tr>
@@ -40,6 +41,165 @@ const MatchingTextBox = (highlight) => {
     </div>
   )
 }
+
+// SCRUM-7110: the full-text sentences that matched (signed-in users only),
+// grouped by the Markdown file they come from, so each file's class and name are
+// shown once. The API sends them HTML-escaped with the matches in <em>.
+export const groupPassagesByFile = (passages) => {
+  const groups = [];
+  const byKey = new Map();
+  for (const passage of passages || []) {
+    const key = passage.file ? `rf-${passage.file.referencefile_id}` : `src-${passage.source}`;
+    if (!byKey.has(key)) {
+      const group = { file: passage.file || null, source: passage.source, passages: [] };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    byKey.get(key).passages.push(passage);
+  }
+  return groups;
+};
+
+// The indexed files are all Markdown; older API versions do not send the extension.
+const fileName = (file) => `${file.display_name}.${file.file_extension || 'md'}`;
+
+// The file a passage comes from: its name (that of the original file when
+// known), then one link per format: "md" for the Markdown the sentences come
+// from, and the original's extension ("pdf", "nxml", "docx", ...).
+const FormatLink = ({ file, label, testId }) => {
+  const dispatch = useDispatch();
+  if (!file.referencefile_id) return null;
+  return (
+    <button className="button-to-link" data-testid={testId} title={`Download ${fileName(file)}`}
+            style={{ marginLeft: '6px' }}
+            onClick={() => dispatch(downloadReferencefile(file.referencefile_id, fileName(file)))}>
+      {label}
+    </button>
+  );
+};
+
+const PassageFile = ({ file }) => {
+  const source = file.source;
+  return (
+    <>
+      <span data-testid="fulltext-passage-file-name">{source ? source.display_name : file.display_name}</span>
+      <FormatLink file={file} label={file.file_extension || 'md'} testId="fulltext-passage-file-download" />
+      {source && <FormatLink file={source} label={(source.file_extension || '').toLowerCase() || source.file_class}
+                             testId="fulltext-passage-source-download" />}
+    </>
+  );
+};
+
+// One matching sentence. A long one (table text, a figure legend) comes cut
+// around its matches, with the whole sentence in full_text to show on request.
+const PassageItem = ({ passage }) => {
+  const [whole, setWhole] = useState(false);
+  return (
+    <li>
+      <span className="highlight-value"
+            dangerouslySetInnerHTML={{ __html: whole && passage.full_text ? passage.full_text : passage.text }} />
+      {passage.full_text &&
+        <button className="button-to-link" data-testid="fulltext-passage-toggle"
+                style={{ marginLeft: '6px', fontSize: '0.75rem' }}
+                onClick={() => setWhole(!whole)}>
+          {whole ? 'show less' : 'show whole sentence'}
+        </button>}
+    </li>
+  );
+};
+
+export const FulltextPassagesBox = ({ reference }) => {
+  const groups = groupPassagesByFile(reference.fulltext_passages);
+  if (groups.length === 0) return null;
+  const total = reference.fulltext_sentence_count;
+  return (
+    <div className="searchRow-other" data-testid="fulltext-passages">
+      <span className="search-match-label">Matching fulltext sentences{total ? ` (${total.toLocaleString()})` : ''}:</span>
+      {groups.map((group, g) => (
+        <div key={g} style={{ marginTop: '2px' }}>
+          <div style={{ fontSize: '0.75rem', color: '#6c757d' }} data-testid="fulltext-passage-file">
+            <Badge variant={group.source === 'supplement' ? 'secondary' : 'info'} style={{ marginRight: '4px' }}>
+              {group.file ? group.file.file_class : group.source}
+            </Badge>
+            {group.file && <PassageFile file={group.file} />}
+          </div>
+          <ul style={{ marginBottom: 0, paddingLeft: '1.2em' }}>
+            {group.passages.map((passage, i) => <PassageItem key={i} passage={passage} />)}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+// SCRUM-7110: a sentence search with a single keyword runs as a document
+// search (one word is alone in any sentence it is in); the API reports
+// it as switched_from_scope. Tell the user once per such search, unless they
+// asked not to be told again.
+export const SCOPE_SWITCH_NOTICE_KEY = 'abc.search.hideSentenceScopeSwitchNotice';
+
+const scopeSwitchNoticeHidden = () => {
+  try { return window.localStorage.getItem(SCOPE_SWITCH_NOTICE_KEY) === 'true'; }
+  catch (e) { return false; }
+};
+
+export const ScopeSwitchNotice = () => {
+  const info = useSelector(state => state.search.fulltextInfo);
+  const [show, setShow] = useState(false);
+  const [dontShowAgain, setDontShowAgain] = useState(false);
+  useEffect(() => {
+    if (info && info.switched_from_scope === 'sentence' && !scopeSwitchNoticeHidden()) {
+      setDontShowAgain(false);
+      setShow(true);
+    }
+  }, [info]);
+  const close = () => {
+    if (dontShowAgain) {
+      try { window.localStorage.setItem(SCOPE_SWITCH_NOTICE_KEY, 'true'); } catch (e) { /* private mode */ }
+    }
+    setShow(false);
+  };
+  return (
+    <Modal show={show} onHide={close} data-testid="scope-switch-notice">
+      <Modal.Header closeButton>
+        <Modal.Title style={{ fontSize: '1.1rem' }}>Switched to document search</Modal.Title>
+      </Modal.Header>
+      <Modal.Body>
+        <p>
+          A sentence search needs at least two things to find together, such as two keywords,
+          or a keyword and an entity or entity type. This search has only one
+          {info && (info.keywords || []).length === 1 ? <> (<strong>"{info.keywords[0]}"</strong>)</> : null},
+          so it was run as a document search, which also finds the word in the title, abstract and
+          other metadata. The search scope has been set to full text; add a second keyword or an entity
+          and choose Sentence again for a sentence search.
+        </p>
+        {(info?.topics_without_entity_tags || []).length > 0 &&
+          <p style={{ marginBottom: 0 }}>
+            The selected topics have no tags naming an entity, so they only filter the papers and cannot be
+            matched in a sentence.
+          </p>}
+        <Form.Check type="checkbox" id="scope-switch-dont-show" className="mt-3"
+                    label="Don't show this message in the future"
+                    checked={dontShowAgain} onChange={e => setDontShowAgain(e.target.checked)} />
+      </Modal.Body>
+      <Modal.Footer>
+        <Button variant="primary" size="sm" onClick={close}>OK</Button>
+      </Modal.Footer>
+    </Modal>
+  );
+};
+
+// SCRUM-7110: a sentence search whose candidate papers were capped says so,
+// because then the paper count is not the full answer.
+export const FulltextSummary = () => {
+  const info = useSelector(state => state.search.fulltextInfo);
+  if (!info || !info.truncated) return null;
+  return (
+    <div style={{ fontSize: '0.8rem', color: '#555', margin: '4px 0 8px' }} data-testid="fulltext-summary">
+      Candidates capped: add a keyword or a filter to narrow.
+    </div>
+  );
+};
 
 const SearchResultItem = ({ reference }) => {
   const [isExpanded, setIsExpanded] = useState(false);
@@ -333,6 +493,7 @@ const SearchResultItem = ({ reference }) => {
             {displayPrefs.sectionOrder.map((id) =>
               sectionRenderers[id] ? sectionRenderers[id]() : null
             )}
+            <FulltextPassagesBox reference={reference} />
           </div>
           {icons && <div className="search-card-icons">{icons}</div>}
         </div>
@@ -350,6 +511,9 @@ const SearchResults = () => {
 
     return (
         <div style={{ width: '95%', margin: '0 auto' }}>
+            {
+                searchSuccess ? <><FulltextSummary /><ScopeSwitchNotice /></> : null
+            }
             {
                 searchResults.length > 0 && searchSuccess ?
                     <Container fluid style={{ padding: 0 }}>

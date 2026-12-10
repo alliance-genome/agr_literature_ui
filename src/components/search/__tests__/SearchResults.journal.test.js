@@ -55,7 +55,7 @@ test('the journal is on the publication date line, left of the date', () => {
 test('the journal comes before the matching text', () => {
   renderResults([reference]);
   const journal = screen.getByText('Journal: Toxicology and applied pharmacology');
-  const matching = screen.getByText(/Matching Text:/);
+  const matching = screen.getByText(/Matching metadata:/);
   // eslint-disable-next-line no-bitwise
   expect(journal.compareDocumentPosition(matching) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
@@ -83,5 +83,5 @@ test('without any journal only the date shows', () => {
 
 test('no matching text box when nothing matched', () => {
   renderResults([{ ...reference, highlight: {} }]);
-  expect(screen.queryByText(/Matching Text:/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Matching metadata:/)).not.toBeInTheDocument();
 });

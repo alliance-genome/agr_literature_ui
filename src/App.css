@@ -639,6 +639,24 @@ em {
   font-style: normal;
 }
 
+/* SCRUM-7110: full-text sentence matches of a category condition (an entity
+   type or topic, i.e. any of a set of terms) get one colour per condition; the
+   search summary shows the same colour next to the condition. Keywords and
+   specific entities keep the plain yellow highlight. */
+/* SCRUM-7110: "Matching metadata" / "Matching fulltext sentences" labels on a
+   result card stand out from the matched text under them. */
+.search-match-label {
+  font-weight: 600;
+  color: #1f3b5a;
+}
+
+em.ft-cat-0, .ft-cat-0 { background-color: #a6e3ff; }
+em.ft-cat-1, .ft-cat-1 { background-color: #b8f2b0; }
+em.ft-cat-2, .ft-cat-2 { background-color: #ffc9a8; }
+em.ft-cat-3, .ft-cat-3 { background-color: #e0c4ff; }
+em.ft-cat-4, .ft-cat-4 { background-color: #ffb8d9; }
+em.ft-cat-5, .ft-cat-5 { background-color: #c9d1d9; }
+
 .highlight-label{
   font-weight: 600;
   border-right: 1px;
