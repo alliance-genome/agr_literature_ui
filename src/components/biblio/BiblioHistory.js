@@ -26,10 +26,35 @@ export const formatAgent = (agent) => {
   return agent.type === 'automation' ? `${agent.name} (script)` : agent.name;
 };
 
+export const MAX_VALUE_LENGTH = 200;
+
+// Long values (an abstract, a title) are cut, so one row does not fill the table.
 const formatValue = (value) => {
   if (value === null || value === undefined || value === '') return '';
-  if (Array.isArray(value)) return value.join(', ');
-  return String(value);
+  const text = Array.isArray(value) ? value.join(', ') : String(value);
+  return text.length > MAX_VALUE_LENGTH ? `${text.slice(0, MAX_VALUE_LENGTH)}…` : text;
+};
+
+const sameMoment = (a, b) =>
+  !!a && !!b && a.date === b.date && (a.agent?.id ?? null) === (b.agent?.id ?? null);
+
+// "set by" only when someone other than the adder decided the corpus status, or later; otherwise
+// "last updated" when that differs from "added"; otherwise nothing.
+export const corpusDecision = (c) => {
+  if (c.corpus_set && !sameMoment(c.corpus_set, c.added)) return { label: 'set', ...c.corpus_set };
+  if (!c.corpus_set && c.last_updated && !sameMoment(c.last_updated, c.added)) {
+    return { label: 'last updated', ...c.last_updated };
+  }
+  return null;
+};
+
+// Only when recording started well after the paper came in: before that, changes were not recorded.
+export const RECORDING_GAP_SECONDS = 60;
+export const historyHasGap = (summary) => {
+  const cameIn = Date.parse(summary?.came_in?.date || '');
+  const firstRecorded = Date.parse(summary?.first_recorded_change || '');
+  if (Number.isNaN(firstRecorded)) return false;
+  return Number.isNaN(cameIn) || firstRecorded - cameIn > RECORDING_GAP_SECONDS * 1000;
 };
 
 // One line per changed field: "field: old → new", or just the value when a row was added or removed.
@@ -63,17 +88,18 @@ const HistorySummary = ({ summary }) => {
         <strong>Came in:</strong> {formatDate(cameIn.date)} by {formatAgent(cameIn.agent)}
         {cameIn.sources && cameIn.sources.length > 0 && <> ({cameIn.sources.join('; ')})</>}
       </div>
-      {(summary.corpus || []).map((c) => (
-        <div key={`corpus ${c.mod}`}>
-          <strong>{c.mod} corpus:</strong> {c.corpus}
-          {c.source && <> (source {c.source})</>}
-          {', added '}{formatDate(c.added?.date)} by {formatAgent(c.added?.agent)}
-          {c.corpus_set
-            ? <>{', set '}{formatDate(c.corpus_set.date)} by {formatAgent(c.corpus_set.agent)}</>
-            : <>{', last updated '}{formatDate(c.last_updated?.date)} by {formatAgent(c.last_updated?.agent)}</>}
-        </div>
-      ))}
-      {summary.first_recorded_change && (
+      {(summary.corpus || []).map((c) => {
+        const decision = corpusDecision(c);
+        return (
+          <div key={`corpus ${c.mod}`}>
+            <strong>{c.mod} corpus:</strong> {c.corpus}
+            {c.source && <> (source {c.source})</>}
+            {', added '}{formatDate(c.added?.date)} by {formatAgent(c.added?.agent)}
+            {decision && <>{`, ${decision.label} `}{formatDate(decision.date)} by {formatAgent(decision.agent)}</>}
+          </div>
+        );
+      })}
+      {historyHasGap(summary) && (
         <div style={{ color: '#6c757d', fontSize: '0.9em' }}>
           Earliest recorded change: {formatDate(summary.first_recorded_change)}. Older changes, and some
           early loads, were not recorded, so "Came in" and "added" come from the current records.
@@ -172,17 +198,20 @@ export const RowDisplayHistory = ({ referenceCurie }) => {
     <Row key="history" className="Row-general" xs={2} md={4} lg={6}>
       <Col className="Col-general Col-display Col-display-left">history</Col>
       <Col className="Col-general Col-display Col-display-right" lg={{ span: 10 }}>
-        <button type="button" className="btn btn-link p-0" onClick={toggle} aria-expanded={open}>
-          {open ? 'Hide history' : 'Show history'}
-        </button>
-        {open && (
-          <div style={{ marginTop: '6px' }}>
-            {loading && <Spinner animation="border" size="sm" />}
-            {error && <div className="text-danger">{error}</div>}
-            {history && <HistorySummary summary={history.summary} />}
-            {history && <HistoryTimeline events={history.events} />}
-          </div>
-        )}
+        {/* one block, so the link stays above the history instead of beside it */}
+        <div style={{ width: '100%' }}>
+          <button type="button" className="btn btn-link p-0" onClick={toggle} aria-expanded={open}>
+            {open ? 'Hide history' : 'Show history'}
+          </button>
+          {open && (
+            <div style={{ marginTop: '6px' }}>
+              {loading && <Spinner animation="border" size="sm" />}
+              {error && <div className="text-danger">{error}</div>}
+              {history && <HistorySummary summary={history.summary} />}
+              {history && <HistoryTimeline events={history.events} />}
+            </div>
+          )}
+        </div>
       </Col>
     </Row>
   );

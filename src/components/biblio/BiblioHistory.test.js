@@ -2,7 +2,10 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { api } from '../../api';
 import {
+  MAX_VALUE_LENGTH,
   RowDisplayHistory,
+  corpusDecision,
+  historyHasGap,
   filterHistoryEvents,
   formatAgent,
   formatChange,
@@ -77,6 +80,31 @@ describe('History (SCRUM-1117)', () => {
     expect(formatChange('changed', { field: 'keywords', old: ['a'], new: ['a', 'b'] })).toBe('keywords: a → a, b');
     expect(formatChange('changed', { field: 'corpus', old: null, old_known: false, new: 'not in corpus' }))
       .toBe('corpus: (unknown) → not in corpus');
+  });
+
+  test('cuts long values', () => {
+    const abstract = 'a'.repeat(MAX_VALUE_LENGTH + 50);
+    expect(formatChange('added', { field: 'abstract', old: null, new: abstract }))
+      .toBe(`abstract: ${'a'.repeat(MAX_VALUE_LENGTH)}…`);
+  });
+
+  test('names who decided the corpus only when that is not just the adder', () => {
+    const added = { date: '2026-12-11T06:02:48', agent: loader };
+    expect(corpusDecision({ added, corpus_set: { ...added }, last_updated: { ...added } })).toBeNull();
+    expect(corpusDecision({ added, corpus_set: null, last_updated: { ...added } })).toBeNull();
+    const byCurator = { date: '2026-12-12T09:00:00', agent: curator };
+    expect(corpusDecision({ added, corpus_set: byCurator, last_updated: byCurator }))
+      .toEqual({ label: 'set', ...byCurator });
+    expect(corpusDecision({ added, corpus_set: null, last_updated: byCurator }))
+      .toEqual({ label: 'last updated', ...byCurator });
+  });
+
+  test('says changes were not recorded only when recording started after the paper came in', () => {
+    expect(historyHasGap({ came_in: { date: '2026-12-11T06:02:48.1' },
+                           first_recorded_change: '2026-12-11T06:02:48.2' })).toBe(false);
+    expect(historyHasGap({ came_in: { date: '2021-11-05T19:10:54' },
+                           first_recorded_change: '2022-10-20T00:23:44' })).toBe(true);
+    expect(historyHasGap({ came_in: { date: '2021-11-05T19:10:54' }, first_recorded_change: null })).toBe(false);
   });
 
   test('formats dates without the T and fractions of a second', () => {
