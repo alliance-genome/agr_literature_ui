@@ -12,6 +12,7 @@ import { datasetXrefPrefixes } from './BiblioEditor';
 // import { aggregateCitation } from './BiblioEditor';
 import { RowDisplayReferencefiles } from '../Biblio';
 import { RowDisplayResourcesForCuration } from '../BiblioRowDisplayUtils';
+import { RowDisplayHistory } from './BiblioHistory';
 
 import { changeBiblioMeshExpandToggler } from '../../actions/biblioActions';
 
@@ -723,6 +724,8 @@ const BiblioDisplay = () => {
     else if (fieldName === 'referencefiles') {
       rowOrderedElements.push(<RowDisplayReferencefiles key="referencefiles" displayOrEditor="display" />); }
   } // for (const [fieldIndex, fieldName] of fieldsOrdered.entries())
+  rowOrderedElements.push(<RowDivider key="history divider" />);
+  rowOrderedElements.push(<RowDisplayHistory key="RowDisplayHistory" referenceCurie={referenceJsonLive.curie} />);
 
   return (<Container>{ accessToken !== null && !cognitoObserver && <BiblioSubmitUpdateRouter /> }{rowOrderedElements}</Container>);
 } // const BiblioDisplay
