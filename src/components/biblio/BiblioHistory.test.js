@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { api } from '../../api';
 import {
   RowDisplayHistory,
@@ -121,5 +121,41 @@ describe('RowDisplayHistory', () => {
     render(<RowDisplayHistory referenceCurie="AGRKB:1" />);
     fireEvent.click(screen.getByText('Show history'));
     expect(await screen.findByText('Reference not found')).toBeInTheDocument();
+  });
+});
+
+describe('RowDisplayHistory when the paper changes', () => {
+  beforeEach(() => api.get.mockReset());
+
+  const historyFor = (mod) => ({ data: {
+    summary: { came_in: {}, corpus: [{ mod, corpus: 'in corpus' }], workflow: [] },
+    events: [],
+  } });
+
+  test("a response for the previous paper is dropped, and the new paper gets its own history", async () => {
+    let resolveA;
+    api.get.mockImplementationOnce(() => new Promise((resolve) => { resolveA = resolve; }));
+    const { rerender } = render(<RowDisplayHistory referenceCurie="AGRKB:A" />);
+    fireEvent.click(screen.getByText('Show history'));
+    expect(api.get).toHaveBeenLastCalledWith('/reference/AGRKB:A/history');
+
+    rerender(<RowDisplayHistory referenceCurie="AGRKB:B" />);
+    api.get.mockResolvedValueOnce(historyFor('SGD'));
+    fireEvent.click(screen.getByText('Show history'));
+    expect(api.get).toHaveBeenLastCalledWith('/reference/AGRKB:B/history');
+
+    await act(async () => { resolveA(historyFor('WB')); });
+    expect(await screen.findByText(/SGD corpus:/)).toBeInTheDocument();
+    expect(screen.queryByText(/WB corpus:/)).not.toBeInTheDocument();
+  });
+
+  test('a summary without added or last_updated still renders', async () => {
+    api.get.mockResolvedValue({ data: {
+      summary: { came_in: {}, corpus: [{ mod: 'WB', corpus: 'needs review' }], workflow: [] },
+      events: [{ ...event({}), changes: undefined }],
+    } });
+    render(<RowDisplayHistory referenceCurie="AGRKB:C" />);
+    fireEvent.click(screen.getByText('Show history'));
+    expect(await screen.findByText(/WB corpus:/)).toBeInTheDocument();
   });
 });

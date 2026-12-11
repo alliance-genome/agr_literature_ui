@@ -55,6 +55,7 @@ export const historyMods = (events) =>
   [...new Set((events || []).map((e) => e.mod).filter(Boolean))].sort();
 
 const HistorySummary = ({ summary }) => {
+  if (!summary) return null;
   const cameIn = summary.came_in || {};
   return (
     <div style={{ marginBottom: '10px' }}>
@@ -66,10 +67,10 @@ const HistorySummary = ({ summary }) => {
         <div key={`corpus ${c.mod}`}>
           <strong>{c.mod} corpus:</strong> {c.corpus}
           {c.source && <> (source {c.source})</>}
-          {', added '}{formatDate(c.added.date)} by {formatAgent(c.added.agent)}
+          {', added '}{formatDate(c.added?.date)} by {formatAgent(c.added?.agent)}
           {c.corpus_set
             ? <>{', set '}{formatDate(c.corpus_set.date)} by {formatAgent(c.corpus_set.agent)}</>
-            : <>{', last updated '}{formatDate(c.last_updated.date)} by {formatAgent(c.last_updated.agent)}</>}
+            : <>{', last updated '}{formatDate(c.last_updated?.date)} by {formatAgent(c.last_updated?.agent)}</>}
         </div>
       ))}
       {summary.first_recorded_change && (
@@ -118,7 +119,7 @@ const HistoryTimeline = ({ events }) => {
                 <td>{formatAgent(e.agent)}</td>
                 <td>{e.subject} {e.action}</td>
                 <td style={{ wordBreak: 'break-word' }}>
-                  {e.changes.map((c) => <div key={c.field}>{formatChange(e.action, c)}</div>)}
+                  {(e.changes || []).map((c) => <div key={c.field}>{formatChange(e.action, c)}</div>)}
                 </td>
               </tr>
             ))}
@@ -134,27 +135,36 @@ export const RowDisplayHistory = ({ referenceCurie }) => {
   const [history, setHistory] = React.useState(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState('');
+  // The paper on screen. A response for any other paper (the curator moved on while it loaded) is
+  // dropped, so one paper's history is never shown under another.
+  const currentCurie = React.useRef(referenceCurie);
 
-  // a different paper: close and forget the previous one's history
+  // a different paper (or unmounted): close and forget the previous one's history
   React.useEffect(() => {
+    currentCurie.current = referenceCurie;
     setOpen(false);
     setHistory(null);
     setError('');
+    setLoading(false);
+    return () => { currentCurie.current = null; };
   }, [referenceCurie]);
 
   const toggle = async () => {
     const opening = !open;
     setOpen(opening);
     if (!opening || history || loading) return;
+    const curie = referenceCurie;
     setLoading(true);
     setError('');
     try {
-      const result = await api.get(`/reference/${referenceCurie}/history`);
-      setHistory(result.data);
+      const result = await api.get(`/reference/${curie}/history`);
+      if (currentCurie.current === curie) setHistory(result.data);
     } catch (err) {
-      setError(err?.response?.data?.detail || err.message || 'Could not load the history');
+      if (currentCurie.current === curie) {
+        setError(err?.response?.data?.detail || err.message || 'Could not load the history');
+      }
     } finally {
-      setLoading(false);
+      if (currentCurie.current === curie) setLoading(false);
     }
   };
 
