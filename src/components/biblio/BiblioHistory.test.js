@@ -75,6 +75,8 @@ describe('History (SCRUM-1117)', () => {
     expect(formatChange('added', { field: 'file_class', old: null, new: 'main' })).toBe('file_class: main');
     expect(formatChange('removed', { field: 'curie', old: 'PMID:1', new: null })).toBe('curie: PMID:1');
     expect(formatChange('changed', { field: 'keywords', old: ['a'], new: ['a', 'b'] })).toBe('keywords: a → a, b');
+    expect(formatChange('changed', { field: 'corpus', old: null, old_known: false, new: 'not in corpus' }))
+      .toBe('corpus: (unknown) → not in corpus');
   });
 
   test('formats dates without the T and fractions of a second', () => {

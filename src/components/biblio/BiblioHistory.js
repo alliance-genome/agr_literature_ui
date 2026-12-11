@@ -33,8 +33,9 @@ const formatValue = (value) => {
 };
 
 // One line per changed field: "field: old → new", or just the value when a row was added or removed.
+// old_known is false when the row's earlier versions were never recorded: the old value is unknown.
 export const formatChange = (action, change) => {
-  const oldValue = formatValue(change.old);
+  const oldValue = change.old_known === false ? '(unknown)' : formatValue(change.old);
   const newValue = formatValue(change.new);
   if (action === 'added') return `${change.field}: ${newValue}`;
   if (action === 'removed') return `${change.field}: ${oldValue}`;
