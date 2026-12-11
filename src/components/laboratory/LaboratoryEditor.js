@@ -20,6 +20,8 @@ import {
   defaultHiddenSections,
 } from './laboratorySections';
 import { useVocabulary } from '../../hooks/useVocabulary';
+import { countryValue, countryPayload } from '../../utils/countryTerm';
+import CountryPicker from '../person/CountryPicker';
 import { useCheckPatterns } from '../../hooks/useCheckPatterns';
 import { normalizePrefix, validateCurie, joinCurie } from '../../utils/xrefCurie';
 import '../sectionGrid.css';
@@ -265,7 +267,7 @@ const LaboratoryEditor = ({ laboratory }) => {
     city: lab.city ?? '',
     state: lab.state ?? '',
     postal_code: lab.postal_code ?? '',
-    country: lab.country ?? '',
+    country: countryValue(lab.country), // term id string (SCRUM-6260)
     research_area: lab.research_area ?? '',
     short_research_description: lab.short_research_description ?? '',
     additional_information: lab.additional_information ?? '',
@@ -297,7 +299,7 @@ const LaboratoryEditor = ({ laboratory }) => {
       (field === 'name' || field === 'strain_designation') &&
       typeof value === 'string' && value.trim() === ''
         ? null
-        : value;
+        : field === 'country' ? countryPayload(value) : value;
     setFieldStatus((s) => ({ ...s, [field]: 'saving' }));
     setFieldError((e) => dropKey(e, field));
     api.patch('/laboratory/' + curie, { [field]: payloadValue })
@@ -689,7 +691,21 @@ const LaboratoryEditor = ({ laboratory }) => {
             {scalarField('city', 'city', { style: { maxWidth: 360 } })}
             {scalarField('state', 'state', { style: { maxWidth: 240 } })}
             {scalarField('postal_code', 'postal_code', { style: { maxWidth: 200 } })}
-            {scalarField('country', 'country', { style: { maxWidth: 320 } })}
+            <FieldLine
+              label="country"
+              ts={recordTs}
+              status={fieldStatusOf('country')}
+              error={fieldError.country}
+              onDismissError={() => dismissFieldError('country')}
+            >
+              <div style={{ maxWidth: 320 }}>
+                <CountryPicker
+                  id="country"
+                  value={live.country}
+                  onChange={(v) => { setLiveField('country', v); saveScalar('country', v); }}
+                />
+              </div>
+            </FieldLine>
           </Card.Body>
         </Card>
   );

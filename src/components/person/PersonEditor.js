@@ -11,6 +11,8 @@ import Container from 'react-bootstrap/Container';
 
 import { api } from '../../api';
 import { useVocabulary } from '../../hooks/useVocabulary';
+import { countryValue, countryPayload } from '../../utils/countryTerm';
+import CountryPicker from './CountryPicker';
 import { useCheckPatterns } from '../../hooks/useCheckPatterns';
 import { normalizePrefix, validateCurie, joinCurie } from '../../utils/xrefCurie';
 import { roleFlagDisabled } from '../../utils/labPersonRoles';
@@ -405,7 +407,7 @@ const PersonEditor = ({ person }) => {
     city: p.city ?? '',
     state: p.state ?? '',
     postal_code: p.postal_code ?? '',
-    country: p.country ?? '',
+    country: countryValue(p.country), // term id string (SCRUM-6260)
     biography_research_interest: p.biography_research_interest ?? '',
   });
   const [live, setLive] = useState(makeScalars);
@@ -437,7 +439,7 @@ const PersonEditor = ({ person }) => {
     }
     setFieldStatus((s) => ({ ...s, [field]: 'saving' }));
     setFieldError((e) => dropKey(e, field));
-    api.patch('/person/' + p.curie, { [field]: value })
+    api.patch('/person/' + p.curie, { [field]: field === 'country' ? countryPayload(value) : value })
       .then((res) => {
         setSavedScalars((sv) => ({ ...sv, [field]: value }));
         const d = res?.data || {};
@@ -1426,7 +1428,21 @@ const PersonEditor = ({ person }) => {
         {addrField('city', 'city', { style: { maxWidth: 360 } })}
         {addrField('state', 'state', { style: { maxWidth: 240 } })}
         {addrField('postal_code', 'postal_code', { style: { maxWidth: 200 } })}
-        {addrField('country', 'country', { style: { maxWidth: 320 } })}
+        <FieldLine
+          label="country"
+          ts={recordTs}
+          status={fieldStatusOf('country')}
+          error={fieldError.country}
+          onDismissError={() => dismissFieldError('country')}
+        >
+          <div style={{ maxWidth: 320 }}>
+            <CountryPicker
+              id="country"
+              value={live.country}
+              onChange={(v) => { setLiveField('country', v); saveScalar('country', v); }}
+            />
+          </div>
+        </FieldLine>
       </Card.Body>
     </Card>
   );

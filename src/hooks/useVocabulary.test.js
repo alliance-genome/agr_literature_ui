@@ -48,4 +48,13 @@ describe('loadVocabulary', () => {
     expect(second).toEqual(TERMS);
     expect(api.get).toHaveBeenCalledTimes(2);
   });
+
+  test('with synonyms asks for them and caches that list apart', async () => {
+    await loadVocabulary('country');
+    await loadVocabulary('country', true);
+    await loadVocabulary('country', true);
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(api.get).toHaveBeenCalledWith('/vocabulary/country');
+    expect(api.get).toHaveBeenCalledWith('/vocabulary/country?include_synonyms=true');
+  });
 });

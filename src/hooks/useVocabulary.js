@@ -9,15 +9,19 @@ const cache = new Map(); // name -> Promise<term[]>
 export const __clearVocabCache = () => cache.clear();
 
 // Cached fetch (one request per vocabulary name per session; the lists are stable).
-export function loadVocabulary(name) {
-  if (!cache.has(name)) {
-    const promise = api.get(`/vocabulary/${name}`).then((r) => r.data);
+// `synonyms` asks for each term's synonyms too (?include_synonyms=true), for matching
+// free text such as "USA" to its term; it is cached separately.
+export function loadVocabulary(name, synonyms = false) {
+  const key = synonyms ? `${name}?synonyms` : name;
+  if (!cache.has(key)) {
+    const url = synonyms ? `/vocabulary/${name}?include_synonyms=true` : `/vocabulary/${name}`;
+    const promise = api.get(url).then((r) => r.data);
     // Don't cache a rejection — drop it so a transient failure retries on next mount
     // instead of permanently emptying the dropdown for the session.
-    promise.catch(() => cache.delete(name));
-    cache.set(name, promise);
+    promise.catch(() => cache.delete(key));
+    cache.set(key, promise);
   }
-  return cache.get(name);
+  return cache.get(key);
 }
 
 // Pure: derive dropdown options (obsolete filtered out) + a label resolver that
@@ -35,19 +39,19 @@ export function deriveVocabulary(terms) {
   return { options, labelFor };
 }
 
-export function useVocabulary(name) {
+export function useVocabulary(name, { synonyms = false } = {}) {
   const [terms, setTerms] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
     let live = true;
-    loadVocabulary(name)
+    loadVocabulary(name, synonyms)
       .then((t) => live && setTerms(t))
       .catch((e) => live && setError(e));
     return () => {
       live = false;
     };
-  }, [name]);
+  }, [name, synonyms]);
 
   const { options, labelFor } = deriveVocabulary(terms);
-  return { options, labelFor, loading: terms === null && !error, error };
+  return { options, labelFor, terms, loading: terms === null && !error, error };
 }

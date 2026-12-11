@@ -232,7 +232,9 @@ describe('stagedInstitutionsFromAuthors', () => {
     expect(caltech.city).toBe('Pasadena');
     expect(caltech.state).toBe('CA');
     expect(caltech.postal_code).toBe('91125');
-    expect(caltech.country).toBe('USA');
+    // country is a vocabulary term id, chosen once the list has loaded; the text waits
+    expect(caltech.country).toBe('');
+    expect(caltech.countryText).toBe('USA');
   });
 
   test('treats affiliations differing only in surrounding whitespace as one', () => {
@@ -457,7 +459,7 @@ describe('buildPersonPayload', () => {
       city: 'Pasadena',
       state: 'CA',
       postal_code: '91125',
-      country: 'USA',
+      country: '233',
       webpage: 'https://caltech.edu',
       comment: 'seen on the 2019 paper',
     },
@@ -497,7 +499,7 @@ describe('buildPersonPayload', () => {
     expect(p.city).toBe('Pasadena');
     expect(p.state).toBe('CA');
     expect(p.postal_code).toBe('91125');
-    expect(p.country).toBe('USA');
+    expect(p.country).toBe(233);
     expect(p.webpage).toEqual(['https://caltech.edu']);
     expect(p.notes).toEqual([{ note: 'seen on the 2019 paper' }]);
   });

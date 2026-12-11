@@ -226,14 +226,18 @@ export const parseAffiliation = (raw) => {
   return result;
 };
 
+const stagedAddress = ({ country, ...address }) => ({ ...address, country: '', countryText: country });
+
 const blankStagedInstitution = (number, raw = '') => ({
   number,
   raw,
   // The whole line, not the leftovers: the parser below fills the address fields but
   // takes nothing away, so anything it could not place is still here to be edited.
   institution: raw,
-  // Supplies street, city, state, postal_code and country -- every address field.
-  ...parseAffiliation(raw),
+  // Supplies street, city, state and postal_code. The parsed country is text
+  // (countryText); `country` is a "country" vocabulary term id (SCRUM-6260), which
+  // the staging fills in when the text names a country it knows.
+  ...stagedAddress(parseAffiliation(raw)),
   // Lab is an existing laboratory picked with LabCuriePicker, not free text:
   // laboratory_person links two independently-created objects by curie.
   lab: null,
@@ -458,7 +462,7 @@ export const buildPersonPayload = (draft, stagedInstitutions, now = new Date().t
     if (trimmed(current.city)) payload.city = trimmed(current.city);
     if (trimmed(current.state)) payload.state = trimmed(current.state);
     if (trimmed(current.postal_code)) payload.postal_code = trimmed(current.postal_code);
-    if (trimmed(current.country)) payload.country = trimmed(current.country);
+    if (trimmed(current.country)) payload.country = Number(current.country);
     if (trimmed(current.webpage)) payload.webpage = [trimmed(current.webpage)];
     if (trimmed(current.comment)) payload.notes = [{ note: trimmed(current.comment) }];
   }
