@@ -790,6 +790,13 @@ em {
 #TET_icon_id {width: 100%; }
 #TET_text_id{font-size: 10px;}
 
+.redirect-ai-curation-button{
+  width: 65px;
+  height: 62px;
+  padding: 4px 2px;
+}
+.ai-curation-button-text{font-size: 10px; margin: 0;}
+
 .sort-loading-indicator {
   position: fixed;
   top: 1rem;

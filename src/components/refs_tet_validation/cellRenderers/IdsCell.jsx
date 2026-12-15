@@ -3,6 +3,7 @@ import { useSelector } from 'react-redux';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faFilePdf, faPenSquare } from '@fortawesome/free-solid-svg-icons';
 import { api } from '../../../api';
+import AiCurationButton from '../../search/AiCurationButton';
 
 const prefixOf = (curie) =>
   curie ? String(curie).split(':')[0].toUpperCase() : null;
@@ -128,6 +129,7 @@ export default function IdsCell(params) {
               <span className="tetv-ref-action-label">TET</span>
             </a>
           )}
+          <AiCurationButton curie={curie} variant="grid" />
           {showPdfIcon && (
             <button
               type="button"
