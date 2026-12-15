@@ -15,6 +15,7 @@ import {
 } from './personSections';
 import '../sectionGrid.css';
 import { formatTimestamp, metaLabelFor } from '../../utils/recordMeta';
+import { countryLabel } from '../../utils/countryTerm';
 
 const muted = { color: '#888' };
 const labelColStyle = {
@@ -351,7 +352,7 @@ const PersonDisplay = ({ person: personProp }) => {
           <FieldRow label="city">{person.city || null}</FieldRow>
           <FieldRow label="state">{person.state || null}</FieldRow>
           <FieldRow label="postal_code">{person.postal_code || null}</FieldRow>
-          <FieldRow label="country">{person.country || null}</FieldRow>
+          <FieldRow label="country">{countryLabel(person.country) || null}</FieldRow>
         </>
       )}
     </Section>

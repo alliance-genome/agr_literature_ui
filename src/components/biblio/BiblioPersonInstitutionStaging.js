@@ -9,6 +9,7 @@
 // Three rows per institution, not one field per row: with several institutions on a
 // page that also lists every author, a column-per-field layout is the difference
 // between reading the screen and scrolling it.
+import { useEffect } from 'react';
 import Row from 'react-bootstrap/Row';
 import Col from 'react-bootstrap/Col';
 import Form from 'react-bootstrap/Form';
@@ -16,9 +17,26 @@ import Alert from 'react-bootstrap/Alert';
 import Button from 'react-bootstrap/Button';
 
 import LabCuriePicker from '../person/LabCuriePicker';
+import CountryPicker from '../person/CountryPicker';
+import { useVocabulary } from '../../hooks/useVocabulary';
+import { matchCountry } from '../../utils/countryTerm';
 import { HelpButton, INSTITUTIONS_HELP } from './BiblioPersonHelp';
 
 const BiblioPersonInstitutionStaging = ({ staged, onChange, onAdd, disabled }) => {
+  // Country is a "country" vocabulary term (SCRUM-6260). The affiliation parser reads
+  // it as text (countryText); once the list (with synonyms, so "USA" is found) has
+  // loaded, a staged institution whose text names a country gets that term. Text that
+  // names none stays as a hint beside an unset country.
+  const countryVocab = useVocabulary('country', { synonyms: true });
+  useEffect(() => {
+    if (!countryVocab.terms) return;
+    staged.forEach((inst) => {
+      if (inst.country || !inst.countryText) return;
+      const id = matchCountry(countryVocab.terms, inst.countryText);
+      if (id) onChange(inst.number, { country: id, countryText: '' });
+    });
+  }, [countryVocab.terms, staged, onChange]);
+
   const field = (inst, key, placeholder, extra = {}) => (
     <Form.Control
       type="text"
@@ -75,7 +93,18 @@ const BiblioPersonInstitutionStaging = ({ staged, onChange, onAdd, disabled }) =
             <Col sm="3">{field(inst, 'city', 'city')}</Col>
             <Col sm="1">{field(inst, 'state', 'state')}</Col>
             <Col sm="2">{field(inst, 'postal_code', 'postal')}</Col>
-            <Col sm="2">{field(inst, 'country', 'country')}</Col>
+            <Col sm="2">
+              <CountryPicker
+                id={`staged-inst-country-${inst.number}`}
+                size="sm"
+                disabled={disabled}
+                value={inst.country || ''}
+                onChange={(v) => onChange(inst.number, { country: v, countryText: '' })}
+              />
+              {inst.countryText && !inst.country ? (
+                <div className="biblio-person-muted">"{inst.countryText}" is not in the country list</div>
+              ) : null}
+            </Col>
             <Col sm="4">
               {/* An existing laboratory, not free text: laboratory_person links two
                   independently-created objects by curie, so there is nothing to type.

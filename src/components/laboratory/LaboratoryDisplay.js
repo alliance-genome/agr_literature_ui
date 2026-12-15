@@ -15,6 +15,7 @@ import {
 } from './laboratorySections';
 import '../sectionGrid.css';
 import { formatTimestamp, metaLabelFor } from '../../utils/recordMeta';
+import { countryLabel } from '../../utils/countryTerm';
 
 const muted = { color: '#888' };
 const labelColStyle = {
@@ -198,7 +199,7 @@ const LaboratoryDisplay = ({ laboratory: laboratoryProp }) => {
           <FieldRow label="city" ts={recordTs}>{lab.city || null}</FieldRow>
           <FieldRow label="state" ts={recordTs}>{lab.state || null}</FieldRow>
           <FieldRow label="postal_code" ts={recordTs}>{lab.postal_code || null}</FieldRow>
-          <FieldRow label="country" ts={recordTs}>{lab.country || null}</FieldRow>
+          <FieldRow label="country" ts={recordTs}>{countryLabel(lab.country) || null}</FieldRow>
         </>
       )}
     </Section>
