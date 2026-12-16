@@ -17,6 +17,7 @@ import { api } from "../../api";
 import { useHistory } from "react-router-dom";
 import { normalizeDisplayPrefs, xrefPrefix, journalInfoFromCitation, stripMarkup } from './settings/searchDisplayPrefs';
 import { xrefUrl } from '../../utils/xrefCurie';
+import AiCurationButton from './AiCurationButton';
 
 // Highlighted fields that hold a list of values; their matches are separate
 // values, while the matches of a text field are passages from one text.
@@ -170,8 +171,9 @@ const SearchResultItem = ({ reference }) => {
   // any section): they used to be absolutely positioned in the xref row, which
   // overlapped the card text once sections could be hidden or reordered
   // (curator finding). Children ordered to match the old left-to-right cluster:
-  // person, images, TET, PDF. The person icon (its own toggle, separate from
-  // the other action icons) replaced the "Authors :" label link.
+  // person, images, TET, AI Curation Assistant (SCRUM-6211), PDF. The person
+  // icon (its own toggle, separate from the other action icons) replaced the
+  // "Authors :" label link.
   const icons = (displayPrefs.showIcons || displayPrefs.showPersonIcon) ? (
     <>
       {displayPrefs.showPersonIcon && (
@@ -183,6 +185,7 @@ const SearchResultItem = ({ reference }) => {
                   <ImageIndicator curie={reference.curie} imageCount={reference.image_count}/>
               )}
               <TETRedirect curie={reference.curie}/>
+              <AiCurationButton curie={reference.curie}/>
               <FileDownloadIcon curie = {reference.curie}/>
           </>
       )}

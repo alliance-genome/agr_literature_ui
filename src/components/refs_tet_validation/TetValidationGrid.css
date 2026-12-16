@@ -702,6 +702,15 @@
   border-color: #d99a9a;
   color: #6e2222;
 }
+.tetv-ref-action-ai {
+  color: #4a3b8c;
+  border-color: #d3cdea;
+}
+.tetv-ref-action-ai:hover {
+  background: #f1eefb;
+  border-color: #aba0d6;
+  color: #3a2d70;
+}
 .tetv-ref-action-label {
   font-size: var(--tetv-small-font-size);
 }
