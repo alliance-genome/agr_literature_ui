@@ -31,6 +31,9 @@ export const SEARCH_SET_CONFIDENCE_SCORE = 'SEARCH_SET_CONFIDENCE_SCORE';
 export const SEARCH_SET_SEARCH_QUERY_FIELDS = 'SEARCH_SET_SEARCH_QUERY_FIELDS';
 export const SEARCH_SET_SORT_BY_PUBLISHED_DATE = 'SEARCH_SET_SORT_BY_PUBLISHED_DATE';
 export const SEARCH_SET_PARTIAL_MATCH = 'SEARCH_SET_PARTIAL_MATCH';
+export const SEARCH_SET_FULLTEXT_SCOPE = 'SEARCH_SET_FULLTEXT_SCOPE';
+export const SEARCH_SET_FULLTEXT_SOURCES = 'SEARCH_SET_FULLTEXT_SOURCES';
+export const SEARCH_SET_FULLTEXT_INFO = 'SEARCH_SET_FULLTEXT_INFO';
 export const SEARCH_SET_MOD_PREFERENCES_LOADED = 'SEARCH_SET_MOD_PREFERENCES_LOADED';
 export const SEARCH_SET_APPLY_TO_SINGLE_TAG = 'SEARCH_SET_APPLY_TO_SINGLE_TAG';
 export const SEARCH_SET_READY_TO_FACET_SEARCH = "SEARCH_SET_READY_TO_FACET_SEARCH";
@@ -225,7 +228,12 @@ const getSearchParams = (state) => {
     sort_by_published_date_order: state.search.sortByPublishedDate,
     partial_match: state.search.partialMatch,
     mod_abbreviation: state.isLogged.testerMod !== 'No' ? state.isLogged.testerMod : state.isLogged.cognitoMod,
-    confidence_score: state.search.confidenceScore
+    confidence_score: state.search.confidenceScore,
+    // SCRUM-7110: 'metadata' | 'fulltext' | 'sentence'; a metadata-only field
+    // (Title, Author, ...) hides the scope choice, so it is a metadata search
+    fulltext_scope: effectiveFulltextScope(state.search.query_fields, state.search.fulltextScope),
+    // SCRUM-7110: the parts of the papers the full-text scopes look in
+    fulltext_sources: state.search.fulltextSources
   }
   // Only add author_filter if it has a value
   if (author_filter) {
@@ -390,6 +398,48 @@ export const downloadSearchReferences = () => {
 }
 
 
+// SCRUM-7110: a sentence search needs something to look for in the text: a
+// keyword typed in the search box (searching all text fields) or a specific
+// entity picked in the advanced search. Entity types alone ("any gene") are
+// checked inside the sentences that the keywords or entities find, so they are
+// refused on their own. With nothing selected at all, the API runs the usual
+// metadata search. A topic alone is left to the API: only it knows whether any
+// tag under the topic has an entity (if none does, it searches the metadata).
+export const SENTENCE_SCOPE_REQUIREMENT =
+  'Sentence search needs at least one keyword in the search box (searching All text fields) ' +
+  'or one specific entity selected in the advanced search.';
+
+const treeHasSpecificEntity = (node) => {
+  if (!node) return false;
+  if (node.type === 'tet') {
+    return !node.negate && Array.isArray(node.match?.entity) && node.match.entity.some(Boolean);
+  }
+  return (node.children || []).some(treeHasSpecificEntity);
+};
+
+const treeHasEntityType = (node) => {
+  if (!node) return false;
+  if (node.type === 'tet') {
+    return !node.negate && Array.isArray(node.match?.entity_type) && node.match.entity_type.some(Boolean);
+  }
+  return (node.children || []).some(treeHasEntityType);
+};
+
+export const sentenceScopeError = (params) => {
+  if (params.fulltext_scope !== 'sentence') return null;
+  const keywordText = (params.query || '').replace(/[+|"\\]/g, ' ').trim();
+  const searchesText = fulltextScopesApply(params.query_fields);
+  const hasKeyword = keywordText !== '' && searchesText;
+  const flatEntities = (params.tet_nested_facets_values?.tet_facets_values || [])
+    .some(f => (f['topic_entity_tags.entity.keyword'] || []).length > 0);
+  const hasEntity = treeHasSpecificEntity(params.tet_advanced_query) || flatEntities;
+  if (hasKeyword || hasEntity) return null;
+  const flatEntityTypes = (params.tet_nested_facets_values?.tet_facets_values || [])
+    .some(f => (f['topic_entity_tags.entity_type.keyword'] || []).length > 0);
+  const hasEntityType = treeHasEntityType(params.tet_advanced_query) || flatEntityTypes;
+  return hasEntityType ? SENTENCE_SCOPE_REQUIREMENT : null;
+};
+
 export const searchReferences = () => {
   return (dispatch, getState) => {
     const state = getState();
@@ -403,8 +453,13 @@ export const searchReferences = () => {
     const cancelSource = axios.CancelToken.source();
     dispatch(setCurrentAbortController(cancelSource));
 
-    dispatch(setSearchLoading());
     let params = getSearchParams(state);
+    const scopeError = sentenceScopeError(params);
+    if (scopeError) {
+      dispatch(setSearchError(scopeError));
+      return;
+    }
+    dispatch(setSearchLoading());
 
     // main search request with cancel token.
     api.post('/search/references/', params, { cancelToken: cancelSource.token })
@@ -415,7 +470,9 @@ export const searchReferences = () => {
           !res.data.aggregations &&
           res.data.error
         ) {
-          dispatch(setSearchError('Elasticsearch has an error, index may be rebuilding.  Detailed error message: ' + res.data.error));
+          const fulltextRefusal = /^(Sentence search|Full-text search|unknown fulltext_scope)/.test(String(res.data.error));
+          dispatch(setSearchError(fulltextRefusal ? res.data.error :
+            'Elasticsearch has an error, index may be rebuilding.  Detailed error message: ' + res.data.error));
         } else {
           const xrefCurieValues = res.data.hits
             .filter(hit => hit.cross_references !== null)
@@ -437,6 +494,9 @@ export const searchReferences = () => {
                 dispatch(setCuriePDFIDsMap(resCuriePDFIDsMap.data));
                 dispatch(setCrossReferenceResults(curieToCrossRefMap));
                 dispatch(setSearchResults(res.data.hits, res.data.return_count));
+                dispatch(setFulltextInfo(res.data.fulltext || null));
+                const ranScope = scopeTheSearchRan(params.fulltext_scope, res.data.fulltext);
+                if (ranScope) dispatch(setFulltextScope(ranScope));
                 dispatch(setSearchFacets(res.data.aggregations));
                 dispatch(setReadyToFacetSearch(true));
               })
@@ -682,6 +742,67 @@ export const setConfidenceScore = (confidenceScore) => ({
     confidenceScore : confidenceScore
   }
 })
+
+// SCRUM-7110: the scope the API actually ran, when it differs from the one sent,
+// so that the scope toggle shows it: a one-keyword sentence search runs as a
+// document (full text) search, and a full-text scope with nothing to look for
+// in the text (no keyword, entity, entity type or topic) runs the metadata
+// search, which the API reports by sending no "fulltext" part. null: unchanged.
+export const scopeTheSearchRan = (sentScope, fulltextInfo) => {
+  if (fulltextInfo) {
+    return fulltextInfo.switched_from_scope && fulltextInfo.scope !== sentScope ? fulltextInfo.scope : null;
+  }
+  return sentScope && sentScope !== 'metadata' ? 'metadata' : null;
+};
+
+// SCRUM-7110: the full-text scopes apply only to "All text fields" and "Full
+// text only"; any other choice in the search box's field selector names a
+// metadata field.
+export const FULLTEXT_ONLY_FIELD = 'Fulltext';
+export const searchesAllFields = (queryFields) => [undefined, null, '', 'All'].includes(queryFields);
+export const fulltextScopesApply = (queryFields) =>
+  searchesAllFields(queryFields) || queryFields === FULLTEXT_ONLY_FIELD;
+
+// The scope sent with a search: metadata for a metadata field; never metadata
+// for "Full text", whose text is not looked for in the metadata.
+export const effectiveFulltextScope = (queryFields, scope) => {
+  if (!fulltextScopesApply(queryFields)) return 'metadata';
+  if (queryFields === FULLTEXT_ONLY_FIELD && (!scope || scope === 'metadata')) return 'fulltext';
+  return scope;
+};
+
+// SCRUM-7110: the parts of a paper a full-text or sentence search looks in.
+export const FULLTEXT_SOURCES = [['main', 'Main text'], ['supplement', 'Supplements']];
+
+// Toggle one source; the last one left stays selected (at least one is needed).
+export const toggleFulltextSource = (sources, source) => {
+  const current = sources && sources.length ? sources : FULLTEXT_SOURCES.map(([value]) => value);
+  if (current.includes(source)) {
+    return current.length > 1 ? current.filter(s => s !== source) : current;
+  }
+  return FULLTEXT_SOURCES.map(([value]) => value).filter(v => v === source || current.includes(v));
+};
+
+export const setFulltextSources = (fulltextSources) => ({
+  type: SEARCH_SET_FULLTEXT_SOURCES,
+  payload: {
+    fulltextSources
+  }
+});
+
+export const setFulltextScope = (fulltextScope) => ({
+  type: SEARCH_SET_FULLTEXT_SCOPE,
+  payload: {
+    fulltextScope
+  }
+});
+
+export const setFulltextInfo = (fulltextInfo) => ({
+  type: SEARCH_SET_FULLTEXT_INFO,
+  payload: {
+    fulltextInfo
+  }
+});
 
 export const setPartialMatch = (partialMatch) => ({
   type: SEARCH_SET_PARTIAL_MATCH,

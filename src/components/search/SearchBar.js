@@ -10,13 +10,22 @@ import {
     setSearchQuery,
     setSearchResultsPage,
     setAuthorFilter,
-    setQueryFields
+    setQueryFields,
+    setFulltextScope,
+    fulltextScopesApply,
+    effectiveFulltextScope,
+    FULLTEXT_ONLY_FIELD,
+    FULLTEXT_SOURCES,
+    toggleFulltextSource,
+    setFulltextSources
 } from '../../actions/searchActions';
 
 const SearchBar = () => {
     const searchLoading = useSelector(state => state.search.searchLoading);
     const searchQuery = useSelector(state => state.search.searchQuery);
     const fieldToSearch = useSelector(state => state.search.query_fields);
+    const fulltextScope = useSelector(state => state.search.fulltextScope);
+    const fulltextSources = useSelector(state => state.search.fulltextSources) || FULLTEXT_SOURCES.map(([v]) => v);
 
     const dispatch = useDispatch();
 
@@ -29,7 +38,12 @@ const SearchBar = () => {
     
     function updateSearchField(text){
       dispatch(setQueryFields(text));
+      // "Full text" never searches the metadata
+      if (text === FULLTEXT_ONLY_FIELD && fulltextScope === 'metadata') {
+        dispatch(setFulltextScope('fulltext'));
+      }
     }
+    const fulltextOnly = fieldToSearch === FULLTEXT_ONLY_FIELD;
 
     return (
         <>
@@ -37,10 +51,14 @@ const SearchBar = () => {
                 <InputGroup className="mb-2" style={{ flexWrap: "nowrap", alignItems: "stretch" }}>
                     <Dropdown>
                         <Dropdown.Toggle variant="success" id="dropdown-basic" className="inputGroupLeft" style={{ height: "100%", borderRadius: "0.25rem 0 0 0.25rem" }}>
-                            {fieldToSearch}
+                            {fulltextOnly ? 'Full text' : fieldToSearch}
                         </Dropdown.Toggle>
                         <Dropdown.Menu>
                             <Dropdown.Item onClick={() => updateSearchField('All')}>All text fields</Dropdown.Item>
+                            <Dropdown.Item onClick={() => updateSearchField(FULLTEXT_ONLY_FIELD)}
+                                           title="The words are looked for only in the papers' full text and supplements, never in their title, abstract or other metadata">
+                                Full text
+                            </Dropdown.Item>
                             <Dropdown.Item onClick={() => updateSearchField('Citation')}>Citation</Dropdown.Item>
                             <Dropdown.Item onClick={() => updateSearchField('Title')}>Title</Dropdown.Item>
                             <Dropdown.Item onClick={() => updateSearchField('Abstract')}>Abstract</Dropdown.Item>
@@ -97,6 +115,43 @@ const SearchBar = () => {
                     )}
 
                 </InputGroup>
+                {/* SCRUM-7110: where the typed text (and, for sentences, the selected
+                    entities) is looked for. "Sentence" needs a keyword or a
+                    specific entity; the search refuses it otherwise. Hidden when
+                    a metadata-only field (Title, Author, ...) is searched: then
+                    the search is always a metadata search. "Full text"
+                    disables Metadata. */}
+                {fulltextScopesApply(fieldToSearch) && <div style={{ fontSize: '0.85rem', textAlign: 'left', marginTop: '-4px', marginBottom: '6px' }}
+                     data-testid="fulltext-scope">
+                    <span style={{ marginRight: '8px' }}>Search in:</span>
+                    {[
+                        ['metadata', 'Metadata', 'Title, abstract, keywords and the other indexed fields, as before'],
+                        ['fulltext', 'Full text', 'The words can be anywhere in a paper: title, abstract and the other indexed fields, or its full text and supplements'],
+                        ['sentence', 'Sentence', 'The keywords and the selected entities, entity types and topics (in the facets or the advanced search) must all be in one sentence of a paper\'s full text or supplements. A topic or entity type without a specific entity matches any entity tagged under it on that paper: e.g. topic "gene" + "expression" finds sentences with "expression" and one of the paper\'s genes.'],
+                    ].map(([value, label, title]) => (
+                        <Form.Check key={value} inline type="radio" name="fulltextScope" id={`fulltext-scope-${value}`}
+                                    label={label}
+                                    title={fulltextOnly && value === 'metadata' ? 'Not available with "Full text"' : title}
+                                    disabled={fulltextOnly && value === 'metadata'}
+                                    checked={effectiveFulltextScope(fieldToSearch, fulltextScope) === value}
+                                    onChange={() => dispatch(setFulltextScope(value))} />
+                    ))}
+                    {/* SCRUM-7110: which parts of the papers the full-text scopes
+                        look in; at least one stays selected */}
+                    {effectiveFulltextScope(fieldToSearch, fulltextScope) !== 'metadata' &&
+                        <span data-testid="fulltext-sources" style={{ marginLeft: '8px', paddingLeft: '8px', borderLeft: '1px solid #ccc' }}>
+                            {FULLTEXT_SOURCES.map(([value, label]) => {
+                                const checked = fulltextSources.includes(value);
+                                const onlyOne = checked && fulltextSources.length === 1;
+                                return (
+                                    <Form.Check key={value} inline type="checkbox" id={`fulltext-source-${value}`}
+                                                label={label} checked={checked} disabled={onlyOne}
+                                                title={onlyOne ? 'At least one of main text and supplements is searched' : undefined}
+                                                onChange={() => dispatch(setFulltextSources(toggleFulltextSource(fulltextSources, value)))} />
+                                );
+                            })}
+                        </span>}
+                </div>}
             </div>
         </>
     )
