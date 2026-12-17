@@ -5,6 +5,8 @@
 // objects, validating a draft against what POST /person/ will actually accept,
 // and turning a draft into its payloads.
 
+import { foldName, matchCountry } from './countryTerm';
+
 // Possible people for each author come from POST /person/candidates_for_authors,
 // which does the matching server-side (SCRUM-6571). The panel asks for a reference's
 // unlinked authors in chunks, a few chunks at a time, so a long author list fills in
@@ -132,10 +134,10 @@ export const nameFrequencyLine = (author, nameFrequency) => {
  * heavily across a paper's authors, so parsing a place once and referencing it
  * from a dozen authors is the whole point.
  *
- * `institution` keeps the whole raw line, and parseAffiliation additionally fills
- * whatever address fields it can read off it. The parse only adds -- nothing it
- * fails to place is dropped, so a curator who disagrees with it edits rather than
- * retypes.
+ * `institution` starts as the whole raw line, and parseAffiliation fills whatever
+ * address fields it can read off it. Once the country is known, stagedCountryPatch
+ * shortens `institution` to "Name; City State, Country" when it can tell which part
+ * is the name; otherwise the whole line stays for the curator to shorten.
  */
 // Countries as they actually appear at the end of affiliation strings in this corpus,
 // including the abbreviations. Deliberately a list rather than a pattern: "USA" and
@@ -150,7 +152,22 @@ const COUNTRIES = new Set([
   'israel', 'india', 'south korea', 'korea', 'republic of korea', 'taiwan', 'singapore',
   'brazil', 'mexico', 'argentina', 'chile', 'russia', 'poland', 'czech republic',
   'hungary', 'greece', 'turkey', 'south africa', 'egypt', 'thailand',
+  'algeria', 'bangladesh', 'belarus', 'bulgaria', 'cameroon', 'colombia', 'costa rica',
+  'croatia', 'cuba', 'cyprus', 'czechia', 'ecuador', 'estonia', 'ethiopia', 'ghana',
+  'hong kong', 'indonesia', 'iran', 'iraq', 'jordan', 'kenya', 'kuwait', 'latvia', 'lebanon',
+  'lithuania', 'luxembourg', 'malaysia', 'malta', 'morocco', 'nepal', 'nigeria', 'oman',
+  'pakistan', 'panama', 'peru', 'philippines', 'qatar', 'romania', 'rwanda', 'saudi arabia',
+  'senegal', 'serbia', 'slovakia', 'slovenia', 'sri lanka', 'sudan', 'syria', 'tanzania',
+  'tunisia', 'türkiye', 'uganda', 'ukraine', 'united arab emirates', 'uruguay', 'venezuela',
+  'vietnam', 'viet nam', 'zambia', 'zimbabwe',
 ]);
+// "PR China", "P. R. China", "People's Republic of China".
+const PR_CHINA = /^(the\s+)?(p\.?\s*r\.?|people[’']?s republic of)\s*china$/i;
+
+const readCountry = (part) => {
+  if (PR_CHINA.test(part)) return 'China';
+  return COUNTRIES.has(part.toLowerCase()) ? part : '';
+};
 
 // Needed so a bare two-letter segment is only read as a state when it really is one;
 // otherwise any two-letter abbreviation in an address would become a state.
@@ -161,9 +178,81 @@ const US_STATES = new Set([
   'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'DC',
 ]);
 
-const US_STATE_ZIP = /^([A-Z]{2})\s+(\d{5}(?:-\d{4})?)$/;
-const US_ZIP = /^\d{5}(?:-\d{4})?$/;
-const UK_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/;
+// A region written out, or a Canadian or Australian code, is the state and not the city
+// ("Cambridge, Massachusetts, USA", "Toronto, ON M5S 3E1, Canada").
+const REGION_CODES = {
+  us: US_STATES,
+  canada: new Set(['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT']),
+  australia: new Set(['ACT', 'NSW', 'NT', 'QLD', 'SA', 'TAS', 'VIC', 'WA']),
+};
+const REGION_NAMES = {
+  us: new Set([
+    'alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado', 'connecticut',
+    'delaware', 'florida', 'georgia', 'hawaii', 'idaho', 'illinois', 'indiana', 'iowa',
+    'kansas', 'kentucky', 'louisiana', 'maine', 'maryland', 'massachusetts', 'michigan',
+    'minnesota', 'mississippi', 'missouri', 'montana', 'nebraska', 'nevada', 'new hampshire',
+    'new jersey', 'new mexico', 'new york', 'north carolina', 'north dakota', 'ohio',
+    'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina', 'south dakota',
+    'tennessee', 'texas', 'utah', 'vermont', 'virginia', 'washington', 'west virginia',
+    'wisconsin', 'wyoming',
+  ]),
+  canada: new Set([
+    'alberta', 'british columbia', 'manitoba', 'new brunswick', 'newfoundland', 'nova scotia',
+    'ontario', 'prince edward island', 'quebec', 'saskatchewan',
+  ]),
+  australia: new Set([
+    'australian capital territory', 'new south wales', 'northern territory', 'queensland',
+    'south australia', 'tasmania', 'victoria', 'western australia',
+  ]),
+  china: new Set([
+    'anhui', 'fujian', 'gansu', 'guangdong', 'guangxi', 'guizhou', 'hainan', 'hebei',
+    'heilongjiang', 'henan', 'hubei', 'hunan', 'inner mongolia', 'jiangsu', 'jiangxi', 'jilin',
+    'liaoning', 'ningxia', 'qinghai', 'shaanxi', 'shandong', 'shanxi', 'sichuan', 'tibet',
+    'xinjiang', 'yunnan', 'zhejiang',
+  ]),
+  uk: new Set(['england', 'scotland', 'wales', 'northern ireland']),
+};
+const REGION_KEYS = {
+  '': 'us', usa: 'us', 'u.s.a': 'us', us: 'us', 'united states': 'us', 'united states of america': 'us',
+  'u.k': 'uk', 'united kingdom': 'uk',
+};
+
+// Postal codes as they are written beside a city: "812-8582", "136-742" (Korea before
+// 2015), "CB2 0QH", "M5S 3E1", "1081 HV", "SE-171 77", "01310-100", "D-72076", "75005".
+const POSTAL = [
+  '\\d{3}-\\d{4}',
+  '\\d{3}-\\d{3}',
+  '[A-Z]{1,2}\\d[A-Z\\d]?\\s*\\d[A-Z]{2}',
+  '[A-Z]\\d[A-Z]\\s?\\d[A-Z]\\d',
+  '\\d{4}\\s?[A-Z]{2}',
+  '(?:[A-Z]{1,2}-)?\\d{3}\\s\\d{2,3}',
+  '\\d{5}-\\d{3,4}',
+  '(?:[A-Z]{1,2}-)?\\d{4,7}',
+].join('|');
+const POSTAL_ONLY = new RegExp(`^(?:${POSTAL})$`);
+const POSTAL_FIRST = new RegExp(`^(${POSTAL})\\s+(.*\\D.*)$`);
+const POSTAL_LAST = new RegExp(`^(.*\\D)\\s+(${POSTAL})$`);
+
+// The words that mark the part of an affiliation naming the institution itself.
+const INSTITUTION_WORD = /\b(universi|institut|college|hospital)/;
+const UNIT_WORD = /\b(department|dept|division|school|faculty|center|centre|laborator|program|unit)/;
+// "12 College Street", "PO Box 1234", "Room 2100": an address line, whatever it mentions.
+const STREET_LINE = /^\d|\S\s+st$|\b(street|road|rd|avenue|ave|lane|drive|dr|boulevard|blvd|way|parkway|box|room|building|bldg|suite|floor)\b\.?(\s+[\w-]+)?$/;
+
+const isStreetLine = (part) => STREET_LINE.test(foldName(part));
+const namesInstitution = (part) => INSTITUTION_WORD.test(foldName(part)) && !isStreetLine(part);
+const couldBeCity = (part) => !isStreetLine(part) && !INSTITUTION_WORD.test(foldName(part))
+  && !UNIT_WORD.test(foldName(part));
+
+// [rest, postal code] of the part holding the city: "Fukuoka 812-8582", "75005 Paris".
+const splitPostal = (part) => {
+  if (POSTAL_ONLY.test(part)) return ['', part];
+  const last = part.match(POSTAL_LAST);
+  if (last && !isStreetLine(part)) return [last[1], last[2]];
+  const first = part.match(POSTAL_FIRST);
+  if (first && couldBeCity(first[2])) return [first[2], first[1]];
+  return [part, ''];
+};
 
 /**
  * Best-effort address fields read off a raw affiliation string.
@@ -173,15 +262,14 @@ const UK_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/;
  * identify and leaves the rest blank -- a wrong prefill is worse than an empty one,
  * because a curator has to notice it before they can fix it.
  *
- * `institution` is deliberately NOT returned: the caller keeps the whole raw line
- * there, so nothing this parser fails to place is lost.
+ * `institution` is deliberately NOT returned: see stagedCountryPatch.
  */
 export const parseAffiliation = (raw) => {
   const result = { street: '', city: '', state: '', postal_code: '', country: '' };
   if (raw === null || raw === undefined) return result;
 
   // PubMed affiliations routinely end with "Electronic address: someone@place.edu".
-  let text = String(raw).split(/electronic address\s*:/i)[0];
+  const text = String(raw).split(/electronic address\s*:/i)[0];
 
   const segments = text
     .split(',')
@@ -192,38 +280,100 @@ export const parseAffiliation = (raw) => {
 
   const last = () => segments[segments.length - 1];
 
-  if (COUNTRIES.has(last().toLowerCase())) {
-    result.country = segments.pop();
+  // The postal code off the last part, leaving what it was written with.
+  const takePostal = () => {
+    if (segments.length === 0 || result.postal_code) return;
+    const [rest, postal] = splitPostal(last());
+    if (!postal) return;
+    result.postal_code = postal;
+    segments.pop();
+    if (rest) segments.push(rest);
+  };
+
+  result.country = readCountry(last());
+  if (!result.country && readCountry(splitPostal(last())[0])) {
+    // "Ottawa, Ontario, Canada K1S 5B6"
+    takePostal();
+    result.country = readCountry(last());
   }
+  if (result.country) segments.pop();
+
+  const country = result.country.toLowerCase();
+  const region = REGION_KEYS[country] || country;
+  const codes = REGION_CODES[region] || new Set();
+  const names = REGION_NAMES[region] || new Set();
+
+  takePostal();
 
   if (segments.length > 0) {
     const tail = last();
-    const stateZip = tail.match(US_STATE_ZIP);
-    if (stateZip) {
-      result.state = stateZip[1];
-      result.postal_code = stateZip[2];
-      segments.pop();
-    } else if (US_ZIP.test(tail) || UK_POSTCODE.test(tail.toUpperCase())) {
-      result.postal_code = tail;
-      segments.pop();
-    } else if (US_STATES.has(tail)) {
-      result.state = tail;
-      segments.pop();
+    // "Pasadena CA", the city and its state in one part.
+    const cityCode = tail.match(/^(.+?)\s+([A-Z]{2,3})$/);
+    if (codes.has(tail)) {
+      result.state = segments.pop();
+    } else if (cityCode && codes.has(cityCode[2])) {
+      result.state = cityCode[2];
+      segments[segments.length - 1] = cityCode[1];
+    } else if (names.has(foldName(tail).replace(/ province$/, '')) && segments.length >= 3
+      && couldBeCity(splitPostal(segments[segments.length - 2])[0] || segments[segments.length - 3])) {
+      // Only with a city before it: in "Columbia University, New York, USA" it is the city.
+      result.state = segments.pop();
     }
+    // "Guangzhou 510515, Guangdong, China"
+    takePostal();
   }
 
   // Only when something is left to be the place itself. "Caltech, USA" leaves one
   // segment, and that segment is the place, not the city it sits in.
-  if (segments.length >= 2) {
+  if (segments.length >= 2 && !namesInstitution(last())) {
     result.city = segments.pop();
   }
 
-  // Whatever is left are the address lines, in the order they were written --
-  // "Division of Biology, Caltech" is an address, and reordering or splitting it
-  // further would only lose the sense of it.
-  result.street = segments.join(', ');
+  // Whatever is left are the address lines, one per line in the order they were
+  // written: the department, then the university it is in.
+  result.street = segments.join('\n');
 
   return result;
+};
+
+/**
+ * "Name; City State, Country" for a staged institution, the form Cecilia asked for:
+ *   California Institute of Technology; Pasadena CA, United States of America
+ *   Kyushu University Graduate School of Medical Sciences; Fukuoka, Japan
+ * '' unless the name can be told and the city is known. The name is the one address
+ * line naming an institution, or, when an institute, college or hospital sits beside a
+ * university, the university (Cecilia, 2026-12-17).
+ */
+const UNIVERSITY_WORD = /\buniversi/;
+const institutionName = (street) => {
+  const found = (street || '').split('\n').filter(namesInstitution);
+  if (found.length < 2) return found;
+  return found.filter((line) => UNIVERSITY_WORD.test(foldName(line)));
+};
+
+export const institutionLine = ({ street, city, state }, countryName) => {
+  const found = institutionName(street);
+  const place = trimmed(city).replace(/\s+cedex(\s+\d+)?$/i, '');
+  // A ";" anywhere means several affiliations in one string; a digit, a code left in the city.
+  if (found.length !== 1 || (street || '').includes(';') || !place || /[\d;]/.test(place) || !countryName) return '';
+  return `${found[0]}; ${[place, trimmed(state)].filter(Boolean).join(' ')}, ${countryName}`;
+};
+
+/**
+ * What a staged institution gains once the country list has loaded: the term its parsed
+ * country text names, and the shortened institution, unless a curator already edited it.
+ * null when the text names no current country.
+ */
+export const stagedCountryPatch = (inst, terms) => {
+  if (inst.country || !inst.countryText) return null;
+  const id = matchCountry(terms, inst.countryText);
+  if (!id) return null;
+  const patch = { country: id, countryText: '' };
+  if (inst.institution === inst.raw) {
+    const line = institutionLine(inst, terms.find((t) => String(t.value) === id).label);
+    if (line) patch.institution = line;
+  }
+  return patch;
 };
 
 const stagedAddress = ({ country, ...address }) => ({ ...address, country: '', countryText: country });
@@ -231,8 +381,7 @@ const stagedAddress = ({ country, ...address }) => ({ ...address, country: '', c
 const blankStagedInstitution = (number, raw = '') => ({
   number,
   raw,
-  // The whole line, not the leftovers: the parser below fills the address fields but
-  // takes nothing away, so anything it could not place is still here to be edited.
+  // The whole line until stagedCountryPatch can shorten it; `raw` always keeps it.
   institution: raw,
   // Supplies street, city, state and postal_code. The parsed country is text
   // (countryText); `country` is a "country" vocabulary term id (SCRUM-6260), which

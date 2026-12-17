@@ -130,6 +130,10 @@ export const INSTITUTIONS_HELP = helpPopover('biblio-person-institutions-help', 
       <li>Each different affiliation on this paper is listed once and numbered, so that
         authors at the same place share it. You can add others with
         &ldquo;+ add institution&rdquo;.</li>
+      <li>The fields are filled in from the affiliation, which is shown above them; check
+        them against it. The institution reads &ldquo;Name; City State, Country&rdquo;, or the
+        whole affiliation when its name can&rsquo;t be told. Add any other affiliation after the
+        country, such as &ldquo;; WormBase&rdquo;.</li>
       <li>When you create a person, the institution you choose for them, and its address,
         webpage and comment, are copied onto that person. No institution record is created
         in ABC.</li>

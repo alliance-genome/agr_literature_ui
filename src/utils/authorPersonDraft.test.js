@@ -14,6 +14,7 @@ import {
   buildCommitPlan,
   appendStagedInstitution,
   parseAffiliation,
+  stagedCountryPatch,
   allAuthorsConnected,
   relinksSamePerson,
   suggestWorkflowStatus,
@@ -210,9 +211,8 @@ describe('stagedInstitutionsFromAuthors', () => {
   });
 
   test('keeps the whole raw line in the institution field', () => {
-    // The parse below fills the address fields, but nothing is taken away from
-    // institution: whatever the parser could not place stays visible and editable
-    // rather than being silently dropped.
+    // Until the country list loads (stagedCountryPatch), and for good when the name
+    // can't be told: nothing is silently dropped.
     const [first] = stagedInstitutionsFromAuthors(authors);
     expect(first.institution).toBe('Caltech, Pasadena, CA');
     // The parse also splits the same line across the address fields; institution is
@@ -716,7 +716,7 @@ describe('parseAffiliation', () => {
   test('reads a full US affiliation, the rest becoming the street', () => {
     expect(parseAffiliation('Division of Biology, Caltech, Pasadena, CA 91125, USA'))
       .toEqual({
-        street: 'Division of Biology, Caltech',
+        street: 'Division of Biology\nCaltech',
         city: 'Pasadena', state: 'CA', postal_code: '91125', country: 'USA',
       });
   });
@@ -733,7 +733,7 @@ describe('parseAffiliation', () => {
     // These are address lines, so "Division of Biology, Caltech" must not come back
     // reversed or re-sorted -- the order is the address.
     expect(parseAffiliation('Room 216, Kerckhoff, Caltech, Pasadena, CA 91125, USA').street)
-      .toBe('Room 216, Kerckhoff, Caltech');
+      .toBe('Room 216\nKerckhoff\nCaltech');
   });
 
   test('reads a UK postcode', () => {
@@ -778,6 +778,140 @@ describe('parseAffiliation', () => {
     expect(parseAffiliation('')).toEqual(empty);
     expect(parseAffiliation(null)).toEqual(empty);
     expect(parseAffiliation(undefined)).toEqual(empty);
+  });
+});
+
+describe('parseAffiliation city, state and postal code', () => {
+  test.each([
+    ['Dept A, Kyushu University, Fukuoka 812-8582, Japan.', 'Fukuoka', '', '812-8582'],
+    ['Dept A, Kyushu University, Fukuoka, 812-8582, Japan', 'Fukuoka', '', '812-8582'],
+    ['Institut Pasteur, 75015 Paris, France', 'Paris', '', '75015'],
+    ['University of Tübingen, D-72076 Tübingen, Germany', 'Tübingen', '', 'D-72076'],
+    ['Vrije Universiteit, 1081 HV Amsterdam, The Netherlands', 'Amsterdam', '', '1081 HV'],
+    ['Karolinska Institutet, SE-171 77 Stockholm, Sweden', 'Stockholm', '', 'SE-171 77'],
+    ['University of Copenhagen, 2200 Copenhagen, Denmark', 'Copenhagen', '', '2200'],
+    ['University of Cambridge, Cambridge CB2 1QN, UK', 'Cambridge', '', 'CB2 1QN'],
+    ['Peking University, Beijing 100871, China', 'Beijing', '', '100871'],
+    ['University of Toronto, Toronto, ON M5S 3E1, Canada', 'Toronto', 'ON', 'M5S 3E1'],
+    ['University of Toronto, Toronto, Ontario, Canada', 'Toronto', 'Ontario', ''],
+    ['Monash University, Melbourne, Victoria 3800, Australia', 'Melbourne', 'Victoria', '3800'],
+    ['Caltech, Pasadena CA 91125, USA', 'Pasadena', 'CA', '91125'],
+    ['MIT, Cambridge, Massachusetts 02139, USA', 'Cambridge', 'Massachusetts', '02139'],
+    ['Dept A, Columbia University, New York, USA', 'New York', '', ''],
+    ['Southern Medical University, Guangzhou, 510515, Guangdong, China', 'Guangzhou', 'Guangdong', '510515'],
+    ['Nantong University, Nantong, Jiangsu Province, China', 'Nantong', 'Jiangsu Province', ''],
+    ['University of Oxford, Oxford OX1 3RE, England, UK', 'Oxford', 'England', 'OX1 3RE'],
+    ['Carleton University, Ottawa, Ontario, Canada K1S 5B6', 'Ottawa', 'Ontario', 'K1S 5B6'],
+    ['Anhui University, Hefei 230012, P. R. China', 'Hefei', '', '230012'],
+    ['Washington University, St. Louis, Missouri 63110, USA', 'St. Louis', 'Missouri', '63110'],
+    ['Columbia University, New York, New York 10027, USA', 'New York', 'New York', '10027'],
+  ])('%s', (raw, city, state, postal_code) => {
+    expect(parseAffiliation(raw)).toMatchObject({ city, state, postal_code });
+  });
+
+  test.each([
+    ['University of Ljubljana, Ljubljana, Slovenia.', 'Slovenia'],
+    ['Anhui University, Hefei 230012, P. R. China', 'China'],
+    ["Anhui University, Hefei, People's Republic of China", 'China'],
+    ['Carleton University, Ottawa, Ontario, Canada K1S 5B6', 'Canada'],
+  ])('reads the country of %s', (raw, country) => {
+    expect(parseAffiliation(raw).country).toBe(country);
+  });
+
+  test('does not read a street or box number as a postal code', () => {
+    expect(parseAffiliation('Some Lab, 1000 Main Street, USA').postal_code).toBe('');
+    expect(parseAffiliation('Some Lab, PO Box 1234, Norway').postal_code).toBe('');
+  });
+
+  test('does not read an institution as the city', () => {
+    expect(parseAffiliation('Dept A, University of Oslo, Norway'))
+      .toMatchObject({ city: '', street: 'Dept A\nUniversity of Oslo' });
+  });
+});
+
+describe('stagedCountryPatch', () => {
+  const terms = [
+    { value: 1, label: 'Japan', synonyms: ['JP'] },
+    { value: 2, label: 'United States of America', synonyms: ['USA'] },
+    { value: 3, label: 'France', synonyms: [] },
+    { value: 4, label: 'Canada', synonyms: [] },
+    { value: 5, label: 'Korea', is_obsolete: true, synonyms: [] },
+  ];
+  const stage = (raw) => stagedInstitutionsFromAuthors([{ affiliations: [raw] }])[0];
+
+  test('fills in the Kyushu example', () => {
+    const inst = stage('Department of Clinical Chemistry and Laboratory Medicine, Kyushu University '
+      + 'Graduate School of Medical Sciences, Fukuoka 812-8582, Japan.');
+    expect({ ...inst, ...stagedCountryPatch(inst, terms) }).toMatchObject({
+      institution: 'Kyushu University Graduate School of Medical Sciences; Fukuoka, Japan',
+      street: 'Department of Clinical Chemistry and Laboratory Medicine\n'
+        + 'Kyushu University Graduate School of Medical Sciences',
+      city: 'Fukuoka', state: '', postal_code: '812-8582', country: '1', countryText: '',
+    });
+  });
+
+  test('fills in the Caltech example, with the country list\'s name', () => {
+    const inst = stage('Division of Biology, California Institute of Technology, Pasadena, CA 91125, USA.');
+    expect({ ...inst, ...stagedCountryPatch(inst, terms) }).toMatchObject({
+      institution: 'California Institute of Technology; Pasadena CA, United States of America',
+      street: 'Division of Biology\nCalifornia Institute of Technology',
+      city: 'Pasadena', state: 'CA', postal_code: '91125', country: '2',
+    });
+  });
+
+  test('leaves Cedex out of the institution but not the city', () => {
+    const inst = stage('Institut Pasteur, 75724 Paris Cedex 15, France');
+    expect(inst.city).toBe('Paris Cedex 15');
+    expect(stagedCountryPatch(inst, terms).institution).toBe('Institut Pasteur; Paris, France');
+  });
+
+  test('does not take a street for the institution', () => {
+    const inst = stage('Mount Sinai Hospital, 600 University Avenue, Toronto, ON M5G 1X5, Canada');
+    expect(stagedCountryPatch(inst, terms).institution).toBe('Mount Sinai Hospital; Toronto ON, Canada');
+  });
+
+  test.each([
+    ['Austrian example', 'Austrian Center of Biological Resources and Applied Mycology, Institute of Applied '
+      + 'Microbiology, University of Natural Resources and Applied Life Sciences, Vienna, Austria.',
+    'University of Natural Resources and Applied Life Sciences; Vienna, Austria'],
+    ['college', 'College of Life Sciences, Zhejiang University, Hangzhou 310058, China',
+      'Zhejiang University; Hangzhou, China'],
+    ['hospital', 'Department of Ophthalmology, Zhongshan Hospital, Fudan University, Shanghai, China',
+      'Fudan University; Shanghai, China'],
+  ])('uses the university when an institute, college or hospital is beside it (%s)', (_, raw, want) => {
+    const more = [...terms, { value: 6, label: 'Austria', synonyms: [] }, { value: 7, label: 'China', synonyms: [] }];
+    expect(stagedCountryPatch(stage(raw), more).institution).toBe(want);
+  });
+
+  test('reads a Korean postal code off the city', () => {
+    const more = [...terms, { value: 8, label: 'Republic of Korea', synonyms: [] }];
+    const inst = stage('Department of Biology, Institute of Basic Sciences, Seoul 136-742, Republic of Korea.');
+    expect(inst).toMatchObject({ city: 'Seoul', postal_code: '136-742' });
+    expect(stagedCountryPatch(inst, more).institution)
+      .toBe('Institute of Basic Sciences; Seoul, Republic of Korea');
+  });
+
+  test.each([
+    ['two universities', 'University of Kyoto, University of Tokyo, Tokyo, Japan'],
+    ['two parts name one, neither a university', 'Institute of Genetics, Tokyo Hospital, Tokyo, Japan'],
+    ['no part names one', 'Some Lab, Tokyo, Japan'],
+    ['there is no city', 'University of Tokyo, Japan'],
+    ['several affiliations share the string', 'Lab A; University of Tokyo, Tokyo, Japan'],
+    ['several affiliations, the university in one', 'Institute A, Kyushu University, Fukuoka, Japan; '
+      + 'Japan Agency, Fukuoka, Japan'],
+  ])('sets only the country, keeping the whole line, when %s', (_, raw) => {
+    expect(stagedCountryPatch(stage(raw), terms)).toEqual({ country: '1', countryText: '' });
+  });
+
+  test('keeps an institution the curator already edited', () => {
+    const inst = { ...stage('Caltech Institute, Pasadena, CA 91125, USA'), institution: 'Caltech' };
+    expect(stagedCountryPatch(inst, terms)).toEqual({ country: '2', countryText: '' });
+  });
+
+  test('is null with no country text, an unknown or obsolete one, or one already set', () => {
+    expect(stagedCountryPatch(stage('Caltech, Pasadena, CA'), terms)).toBe(null);
+    expect(stagedCountryPatch(stage('Seoul National University, Seoul, Korea'), terms)).toBe(null);
+    expect(stagedCountryPatch({ ...stage('University of Tokyo, Tokyo, Japan'), country: '1' }, terms)).toBe(null);
   });
 });
 

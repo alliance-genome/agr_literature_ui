@@ -19,21 +19,21 @@ import Button from 'react-bootstrap/Button';
 import LabCuriePicker from '../person/LabCuriePicker';
 import CountryPicker from '../person/CountryPicker';
 import { useVocabulary } from '../../hooks/useVocabulary';
-import { matchCountry } from '../../utils/countryTerm';
+import { stagedCountryPatch } from '../../utils/authorPersonDraft';
 import { HelpButton, INSTITUTIONS_HELP } from './BiblioPersonHelp';
 
 const BiblioPersonInstitutionStaging = ({ staged, onChange, onAdd, disabled }) => {
   // Country is a "country" vocabulary term (SCRUM-6260). The affiliation parser reads
   // it as text (countryText); once the list (with synonyms, so "USA" is found) has
-  // loaded, a staged institution whose text names a country gets that term. Text that
-  // names none stays as a hint beside an unset country.
+  // loaded, a staged institution whose text names a country gets that term, and its
+  // institution becomes "Name; City State, Country" when the name can be told. Text
+  // that names no country stays as a hint beside an unset country.
   const countryVocab = useVocabulary('country', { synonyms: true });
   useEffect(() => {
     if (!countryVocab.terms) return;
     staged.forEach((inst) => {
-      if (inst.country || !inst.countryText) return;
-      const id = matchCountry(countryVocab.terms, inst.countryText);
-      if (id) onChange(inst.number, { country: id, countryText: '' });
+      const patch = stagedCountryPatch(inst, countryVocab.terms);
+      if (patch) onChange(inst.number, patch);
     });
   }, [countryVocab.terms, staged, onChange]);
 
@@ -75,14 +75,21 @@ const BiblioPersonInstitutionStaging = ({ staged, onChange, onAdd, disabled }) =
           <Row>
             <Col sm="12" className="biblio-person-muted">
               <strong>[{inst.number}]</strong>{' '}
-              {/* The affiliation exactly as it appears on the paper. Shown rather than
-                  parsed: a comma-split heuristic is wrong often enough on real
-                  affiliation strings that curators would stop trusting the prefill. */}
+              {/* The affiliation exactly as it appears on the paper, so a curator can
+                  check the fields below, which are filled from it, against it. */}
               {inst.raw || <span>added by hand — not from this paper</span>}
             </Col>
           </Row>
           <Row>
-            <Col sm="5">{field(inst, 'institution', 'institution')}</Col>
+            <Col sm="5">
+              {/* Resizable like street, so a long affiliation can be read whole. Still
+                  one line of text: a newline typed into it becomes a space. */}
+              {field(inst, 'institution', 'institution', {
+                as: 'textarea',
+                rows: 2,
+                onChange: (e) => onChange(inst.number, { institution: e.target.value.replace(/\s*\n\s*/g, ' ') }),
+              })}
+            </Col>
             <Col sm="7">
               {/* Multiline: person_editor.cgi gives an address four street rows. ABC
                   stores one scalar street_address, so the newlines ride along in it. */}
