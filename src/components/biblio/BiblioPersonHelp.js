@@ -111,13 +111,19 @@ export const AUTHORS_HELP = helpPopover('biblio-person-authors-help', 'Authors a
         Institutions. The current one also supplies the address, webpage, comment and lab.</li>
     </ul>
     <p style={PARA}>
+      <strong>Corresponding.</strong> Tick or untick &ldquo;corresponding&rdquo; on any
+      author, linked or not, to set whether they are a corresponding author of this paper
+      &mdash; the same flag as the Editor&rsquo;s &ldquo;corresponding&rdquo;. It turns purple
+      until Commit saves it.
+    </p>
+    <p style={PARA}>
       <strong>Remove.</strong> &ldquo;remove&rdquo; on a connected author marks the link to be
       removed. Suggestions then open, so you can connect someone else in the same Commit.
       &ldquo;undo&rdquo; puts the link back.
     </p>
     <p style={{ marginBottom: 0 }}>
       <strong>Commit.</strong> Nothing is saved until you press Commit; that includes links,
-      creates, removals and the workflow status. The ? beside the workflow status explains
+      creates, removals, corresponding authors and the workflow status. The ? beside the workflow status explains
       how the status is chosen. Nothing here can be changed, and no suggestions are loaded,
       unless the paper is in author-person curation for your MOD.
     </p>

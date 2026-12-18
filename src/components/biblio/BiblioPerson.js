@@ -512,6 +512,21 @@ const BiblioPerson = () => {
 
     const collected = await executeCommitPlan(plans, (incoming) => {
       if (!mounted.current) return;
+      // Kept on the draft, not in results: results holds one message per author, and
+      // the same author's link result would overwrite or clear this one.
+      if (incoming.kind === 'corresponding') {
+        setDrafts((prev) => {
+          const draft = prev[incoming.authorId];
+          if (!draft) return prev;
+          return {
+            ...prev,
+            [incoming.authorId]: incoming.ok
+              ? { ...draft, correspondingStored: draft.corresponding, correspondingError: '' }
+              : { ...draft, correspondingError: incoming.message },
+          };
+        });
+        return;
+      }
       if (incoming.kind === 'unlink' && incoming.ok) unlinkedThisRun.add(incoming.authorId);
       const result = (!incoming.ok && (incoming.kind === 'link' || incoming.kind === 'create')
         && unlinkedThisRun.has(incoming.authorId))
@@ -605,6 +620,9 @@ const BiblioPerson = () => {
     // person now, which "left as-is" would wrongly suggest.
     const lostLinks = counted.filter((r) => !r.ok && (r.kind === 'link' || r.kind === 'create')
       && unlinkedThisRun.has(r.authorId)).length;
+    // Done is about every author having the right person, so a corresponding-author
+    // flag that failed (shown on its own row) does not hold it back.
+    const failedLinks = counted.filter((r) => !r.ok && r.kind !== 'corresponding').length;
 
     // The status goes last, after the links it describes. Done is never written over a
     // failed change: some author would be left without the person the curator meant,
@@ -614,7 +632,7 @@ const BiblioPerson = () => {
       // An automatic status is also skipped when every change failed: nothing moved,
       // so there is no progress to record. A status picked by hand is always written,
       // Done aside.
-      if ((failed > 0 && workflowStatus === AUTHOR_PERSON_DONE)
+      if ((failedLinks > 0 && workflowStatus === AUTHOR_PERSON_DONE)
           || (manualStatus === null && counted.length > 0 && applied === 0)) {
         // 'none' when nothing went through at all, 'partial' when only some did (which
         // only skips Done): the summary words the two differently.

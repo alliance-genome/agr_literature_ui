@@ -281,3 +281,25 @@ describe('executeCommitPlan — staged removals', () => {
     expect(result.message).toContain('nope');
   });
 });
+
+describe('setCorresponding', () => {
+  const plan = (value) => ({
+    kind: 'corresponding', authorId: 41, personCurie: null,
+    steps: [{ kind: 'setCorresponding', author_id: 41, value }],
+  });
+
+  test('patches only corresponding_author, leaving the person link alone', async () => {
+    api.patch.mockResolvedValue({ data: {} });
+    const [result] = await executeCommitPlan([plan(true)]);
+    expect(api.patch).toHaveBeenCalledWith('/author/41', { corresponding_author: true });
+    expect(result).toMatchObject({ kind: 'corresponding', authorId: 41, ok: true });
+  });
+
+  test('names the step when it fails', async () => {
+    api.patch.mockRejectedValue({ response: { data: { detail: 'nope' } }, message: 'Request failed' });
+    const [result] = await executeCommitPlan([plan(false)]);
+    expect(api.patch).toHaveBeenCalledWith('/author/41', { corresponding_author: false });
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/^set corresponding author: /);
+  });
+});

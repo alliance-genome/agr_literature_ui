@@ -23,6 +23,7 @@ const STEP_LABEL = {
   linkAuthor: 'link author to person',
   unlinkAuthor: 'unlink author from person',
   deleteAuthorRow: 'remove person from reference',
+  setCorresponding: 'set corresponding author',
 };
 
 // Removal steps reuse the single-call helpers below, which already turn a refusal into
@@ -66,6 +67,10 @@ const runPlan = async (plan) => {
         // person_curie, never person_id: author_crud pops the curie and resolves it
         // itself, and never accepts person_id from a payload.
         await api.patch('/author/' + step.author_id, { person_curie: personCurie });
+      } else if (step.kind === 'setCorresponding') {
+        // Only this field: the patch is built with exclude_unset, so the person link
+        // and everything else on the author are left alone.
+        await api.patch('/author/' + step.author_id, { corresponding_author: step.value });
       } else if (step.kind === 'unlinkAuthor') {
         await runRemovalStep(() => unlinkAuthorPerson(step.author_id));
       } else if (step.kind === 'deleteAuthorRow') {

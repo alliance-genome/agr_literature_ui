@@ -12,6 +12,7 @@ import {
   validateDraft,
   buildPersonPayload,
   buildCommitPlan,
+  correspondingChanged,
   appendStagedInstitution,
   parseAffiliation,
   stagedCountryPatch,
@@ -1184,5 +1185,54 @@ describe('suggestWorkflowStatus', () => {
   test('removing then relinking the same person is no change', () => {
     const drafts = [linked(1, 'AGRKB:1', { pendingUnlink: true, ...pick('AGRKB:1') })];
     expect(suggest(drafts, AUTHOR_PERSON_BLOCKED)).toBe(AUTHOR_PERSON_BLOCKED);
+  });
+});
+
+describe('corresponding author', () => {
+  const draft = (over, author = {}) => ({
+    ...draftFromAuthor({ author_id: 41, name: 'Ann Doe', last_name: 'Doe', ...author }),
+    ...over,
+  });
+
+  test('a draft starts from the stored flag, unchanged', () => {
+    expect(draft({}, { corresponding_author: true })).toMatchObject({ corresponding: true, correspondingStored: true });
+    expect(draft({}, { corresponding_author: null })).toMatchObject({ corresponding: false, correspondingStored: false });
+    expect(correspondingChanged(draft({}, { corresponding_author: true }))).toBe(false);
+  });
+
+  test('nothing is planned until the box is changed, and undoing it plans nothing again', () => {
+    expect(buildCommitPlan([draft({})], [])).toEqual([]);
+    expect(buildCommitPlan([draft({ corresponding: false }, { corresponding_author: false })], [])).toEqual([]);
+  });
+
+  test('a change is its own step, setting the flag either way', () => {
+    expect(buildCommitPlan([draft({ corresponding: true })], [])).toEqual([{
+      kind: 'corresponding',
+      authorId: 41,
+      personCurie: null,
+      steps: [{ kind: 'setCorresponding', author_id: 41, value: true }],
+    }]);
+    const [plan] = buildCommitPlan([draft({ corresponding: false }, { corresponding_author: true })], []);
+    expect(plan.steps).toEqual([{ kind: 'setCorresponding', author_id: 41, value: false }]);
+  });
+
+  test('works on a linked author and goes after the link changes', () => {
+    const linked = draft({ corresponding: true }, { person_id: 7 });
+    const creating = { ...draft({ mode: 'create', corresponding: true }), authorId: 42 };
+    expect(buildCommitPlan([linked, creating], []).map((p) => [p.kind, p.authorId]))
+      .toEqual([['create', 42], ['corresponding', 41], ['corresponding', 42]]);
+  });
+
+  test('is still planned when the link change itself is a no-op', () => {
+    const relink = draft({
+      corresponding: true, isLinked: true, pendingUnlink: true, mode: 'link',
+      existingPersonCurie: 'AGRKB:7', selectedPerson: { curie: 'AGRKB:7' },
+    });
+    expect(buildCommitPlan([relink], []).map((p) => p.kind)).toEqual(['corresponding']);
+  });
+
+  test('does not move the suggested workflow status', () => {
+    const plan = buildCommitPlan([draft({ corresponding: true })], []);
+    expect(suggestWorkflowStatus(plan, [draft({ corresponding: true })], 'ATP:0000109')).toBe('ATP:0000109');
   });
 });

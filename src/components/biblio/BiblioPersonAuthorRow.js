@@ -15,7 +15,7 @@ import Button from 'react-bootstrap/Button';
 import Spinner from 'react-bootstrap/Spinner';
 
 import PersonCuriePicker from '../person/PersonCuriePicker';
-import { nameFrequencyLine, warningLabels } from '../../utils/authorPersonDraft';
+import { nameFrequencyLine, warningLabels, correspondingChanged } from '../../utils/authorPersonDraft';
 
 // Enough suggestions to judge whether the right person is among them without a common
 // name filling the screen. The server ranks them and sends at most 20; "show all"
@@ -187,6 +187,23 @@ const BiblioPersonAuthorRow = ({
               onChange={(e) => onChange({ mode: e.target.checked ? 'create' : 'none' })}
             />
           )}
+        </span>
+
+        {/* Every author, linked or not: whether someone is a corresponding author has
+            nothing to do with their person link. Staged like everything else here, and
+            purple until Commit writes it, as the editor marks an unsaved value. */}
+        <span
+          className={`biblio-person-slot-corresponding${correspondingChanged(draft) ? ' updated' : ''}`}
+          data-testid={`corresponding-slot-${author.author_id}`}
+        >
+          <Form.Check
+            type="checkbox"
+            id={`corresponding-${author.author_id}`}
+            label="corresponding"
+            disabled={disabled}
+            checked={!!draft.corresponding}
+            onChange={(e) => onChange({ corresponding: e.target.checked })}
+          />
         </span>
 
         <span style={{ flex: 1, minWidth: 0 }}>
@@ -455,6 +472,14 @@ const BiblioPersonAuthorRow = ({
               {' '}and will not be created again; committing again retries only what failed.
             </div>
           ) : null}
+        </Alert>
+      ) : null}
+
+      {/* Separate from the link result above: the flag is saved on its own, so either can
+          fail while the other went through. The box stays purple until it is saved. */}
+      {draft.correspondingError ? (
+        <Alert variant="danger">
+          {draft.correspondingError}. Committing again retries it.
         </Alert>
       ) : null}
     </div>

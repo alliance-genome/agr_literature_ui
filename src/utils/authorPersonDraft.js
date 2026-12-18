@@ -495,8 +495,17 @@ export const draftFromAuthor = (author, stagedInstitutions) => {
     instChoice: matched ? matched.number : null,
     oldInstChoice: null,
     createdPersonCurie: null,
+    // The author's corresponding-author flag, and what is stored, so Commit writes it
+    // only when the curator changed it. Cecilia marks corresponding authors here
+    // because her author work happens on this screen, not in the editor.
+    corresponding: a.corresponding_author === true,
+    correspondingStored: a.corresponding_author === true,
+    correspondingError: '',
   };
 };
+
+/** Whether a draft's corresponding-author box differs from what is stored. */
+export const correspondingChanged = (draft) => !!draft && !!draft.corresponding !== !!draft.correspondingStored;
 
 const stagedByNumber = (staged, number) =>
   (Array.isArray(staged) ? staged : []).find((s) => s && s.number === number) || null;
@@ -736,9 +745,10 @@ export const duplicatePersonErrors = (authors, drafts) => {
  * Every change on the screen is staged, removals included, so the order matters:
  * uq_author_ref_person allows a person once per paper, and moving a person from one
  * author to another only works if the old link is gone first. So: every staged
- * unlink (replaced or not), then stub removals, then links and creates. Each
- * plan carries `kind` (unlink | removeStub | link | create) so the caller knows what a
- * result means for the screen.
+ * unlink (replaced or not), then stub removals, then links and creates, then the
+ * corresponding-author flags, which touch no link and can go in any order. Each plan
+ * carries `kind` (unlink | removeStub | link | create | corresponding) so the caller
+ * knows what a result means for the screen.
  *
  * A create is up to three calls -- POST /person/, POST /laboratory_person/, PATCH
  * /author/{id} -- because a lab link is an association and cannot ride along in
@@ -755,7 +765,17 @@ export const buildCommitPlan = (
 ) => {
   const unlinks = [];
   const plans = [];
+  const flags = [];
   for (const draft of (Array.isArray(drafts) ? drafts : [])) {
+    // Before the skips below: the flag is its own change, whatever the link is doing.
+    if (correspondingChanged(draft)) {
+      flags.push({
+        kind: 'corresponding',
+        authorId: draft.authorId,
+        personCurie: null,
+        steps: [{ kind: 'setCorresponding', author_id: draft.authorId, value: !!draft.corresponding }],
+      });
+    }
     if (!draft || relinksSamePerson(draft)) continue;
     // Every staged unlink is sent on its own and first, even when a replacement
     // follows. A replacement PATCH alone would leave the old person on the author until
@@ -813,5 +833,5 @@ export const buildCommitPlan = (
     personCurie: null,
     steps: [{ kind: 'deleteAuthorRow', author_id: stubId }],
   }));
-  return [...unlinks, ...stubRemovals, ...plans];
+  return [...unlinks, ...stubRemovals, ...plans, ...flags];
 };
