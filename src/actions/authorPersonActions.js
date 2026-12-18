@@ -41,10 +41,10 @@ const runRemovalStep = async (call) => {
 const runPlan = async (plan) => {
   let personCurie = plan.personCurie || null;
   let createdPersonCurie = null;
-  // Reported so the caller can pin it: laboratory_person has no unique constraint on
+  // Reported so the caller can pin them: laboratory_person has no unique constraint on
   // (laboratory_id, person_id), so a second POST of the same pair silently adds a
-  // duplicate row, and only this function knows the first one landed.
-  let labLinkedCurie = null;
+  // duplicate row, and only this function knows which ones landed.
+  const labsLinked = [];
 
   for (const step of plan.steps) {
     try {
@@ -62,7 +62,7 @@ const runPlan = async (plan) => {
           laboratory_curie: step.laboratory_curie,
           person_curie: personCurie,
         });
-        labLinkedCurie = step.laboratory_curie;
+        labsLinked.push(step.laboratory_curie);
       } else if (step.kind === 'linkAuthor') {
         // person_curie, never person_id: author_crud pops the curie and resolves it
         // itself, and never accepts person_id from a payload.
@@ -84,7 +84,7 @@ const runPlan = async (plan) => {
         ok: false,
         personCurie,
         createdPersonCurie,
-        labLinkedCurie,
+        labsLinked,
         failedStep: step.kind,
         message: `${STEP_LABEL[step.kind] || step.kind}: ${apiErrorMessage(step.kind, error)}`,
       };
@@ -97,7 +97,7 @@ const runPlan = async (plan) => {
     ok: true,
     personCurie,
     createdPersonCurie,
-    labLinkedCurie,
+    labsLinked,
     failedStep: null,
     message: '',
   };

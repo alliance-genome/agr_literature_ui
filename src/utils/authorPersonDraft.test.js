@@ -8,10 +8,13 @@ import {
   matchUpdate,
   authorsNeedingMatches,
   stagedInstitutionsFromAuthors,
+  affiliationParts,
   draftFromAuthor,
   validateDraft,
   buildPersonPayload,
   buildCommitPlan,
+  toggleInstitution,
+  addressInstitution,
   correspondingChanged,
   appendStagedInstitution,
   parseAffiliation,
@@ -297,8 +300,9 @@ describe('draftFromAuthor', () => {
     const d = draftFromAuthor({ author_id: 1, last_name: 'Doe' });
     expect(d.mode).toBe('none');
     expect(d.selectedPerson).toBe(null);
-    expect(d.instChoice).toBe(null);
-    expect(d.oldInstChoice).toBe(null);
+    expect(d.instChoices).toEqual([]);
+    expect(d.oldInstChoices).toEqual([]);
+    expect(d.addressInst).toBe(null);
     expect(d.createdPersonCurie).toBe(null);
   });
 
@@ -332,39 +336,37 @@ describe('draftFromAuthor', () => {
       { author_id: 1, affiliations: ['Caltech'] },
       { author_id: 2, affiliations: ['MRC LMB'] },
     ]);
-    expect(draftFromAuthor({ author_id: 2, affiliations: ['MRC LMB'] }, staged).instChoice).toBe(2);
-    expect(draftFromAuthor({ author_id: 1, affiliations: ['Caltech'] }, staged).instChoice).toBe(1);
+    expect(draftFromAuthor({ author_id: 2, affiliations: ['MRC LMB'] }, staged).instChoices).toEqual([2]);
+    expect(draftFromAuthor({ author_id: 1, affiliations: ['Caltech'] }, staged).instChoices).toEqual([1]);
   });
 
   test('matches an affiliation that differs only by surrounding whitespace', () => {
     // stagedInstitutionsFromAuthors trims when deduplicating, so the lookup has to too
     // or an author whose string has a stray space matches nothing.
     const staged = stagedInstitutionsFromAuthors([{ author_id: 1, affiliations: ['Caltech'] }]);
-    expect(draftFromAuthor({ author_id: 1, affiliations: ['  Caltech  '] }, staged).instChoice).toBe(1);
+    expect(draftFromAuthor({ author_id: 1, affiliations: ['  Caltech  '] }, staged).instChoices).toEqual([1]);
   });
 
-  test('takes the first affiliation when an author lists several', () => {
-    // Only one can be the current institution, and the first is the one the paper
-    // leads with. The rest stay available in the dropdown.
+  test('ticks every affiliation an author lists, the first supplying the address', () => {
     const staged = stagedInstitutionsFromAuthors([
       { author_id: 1, affiliations: ['Caltech', 'HHMI'] },
     ]);
-    expect(draftFromAuthor({ author_id: 1, affiliations: ['HHMI', 'Caltech'] }, staged).instChoice)
-      .toBe(2);
+    expect(draftFromAuthor({ author_id: 1, affiliations: ['HHMI', 'Caltech'] }, staged))
+      .toMatchObject({ instChoices: [2, 1], addressInst: 2, oldInstChoices: [] });
   });
 
   test('leaves the choice empty with no affiliation, no match, or no staged list', () => {
     const staged = stagedInstitutionsFromAuthors([{ author_id: 1, affiliations: ['Caltech'] }]);
-    expect(draftFromAuthor({ author_id: 1 }, staged).instChoice).toBe(null);
-    expect(draftFromAuthor({ author_id: 1, affiliations: ['Nowhere'] }, staged).instChoice).toBe(null);
-    expect(draftFromAuthor({ author_id: 1, affiliations: ['Caltech'] }).instChoice).toBe(null);
+    expect(draftFromAuthor({ author_id: 1 }, staged).instChoices).toEqual([]);
+    expect(draftFromAuthor({ author_id: 1, affiliations: ['Nowhere'] }, staged).instChoices).toEqual([]);
+    expect(draftFromAuthor({ author_id: 1, affiliations: ['Caltech'] }).instChoices).toEqual([]);
   });
 
   test('never guesses an old institution', () => {
     // The paper says where someone is, never where they used to be.
     const staged = stagedInstitutionsFromAuthors([{ author_id: 1, affiliations: ['Caltech'] }]);
-    expect(draftFromAuthor({ author_id: 1, affiliations: ['Caltech'] }, staged).oldInstChoice)
-      .toBe(null);
+    expect(draftFromAuthor({ author_id: 1, affiliations: ['Caltech'] }, staged).oldInstChoices)
+      .toEqual([]);
   });
 });
 
@@ -375,7 +377,7 @@ describe('validateDraft', () => {
   const createDraft = (over = {}) => ({
     ...draftFromAuthor({ author_id: 1, name: 'Ann Doe', first_name: 'Ann', last_name: 'Doe' }),
     mode: 'create',
-    instChoice: 1,
+    instChoices: [1],
     ...over,
   });
 
@@ -401,8 +403,8 @@ describe('validateDraft', () => {
     // PersonSchemaPost makes institutions optional, and plenty of authors give no
     // affiliation the curator can vouch for. person_editor.cgi demanded one; ABC
     // does not, and neither does this.
-    expect(validateDraft(createDraft({ instChoice: null }), staged)).toEqual([]);
-    expect(validateDraft(createDraft({ instChoice: null, oldInstChoice: 2 }), staged))
+    expect(validateDraft(createDraft({ instChoices: [] }), staged)).toEqual([]);
+    expect(validateDraft(createDraft({ instChoices: [], oldInstChoices: [2] }), staged))
       .toEqual([]);
   });
 
@@ -410,12 +412,12 @@ describe('validateDraft', () => {
     // Both dropdowns draw from the same staged list, so this is now a click away.
     // For a person being created it is self-contradictory, and it would post two
     // person_institution rows with the same name, one of them already retired.
-    expect(validateDraft(createDraft({ instChoice: 1, oldInstChoice: 1 }), staged))
+    expect(validateDraft(createDraft({ instChoices: [1], oldInstChoices: [1] }), staged))
       .toEqual([expect.stringMatching(/same institution|current and old/i)]);
   });
 
   test('allows different institutions as current and old', () => {
-    expect(validateDraft(createDraft({ instChoice: 1, oldInstChoice: 2 }), staged)).toEqual([]);
+    expect(validateDraft(createDraft({ instChoices: [1], oldInstChoices: [2] }), staged)).toEqual([]);
   });
 
   test('rejects an orcid containing a colon, which would make an invalid curie', () => {
@@ -433,18 +435,18 @@ describe('validateDraft', () => {
   });
 
   test('rejects an institution choice that names no staged object', () => {
-    expect(validateDraft(createDraft({ instChoice: 99 }), staged))
+    expect(validateDraft(createDraft({ instChoices: [99] }), staged))
       .toEqual([expect.stringMatching(/institution/i)]);
   });
 
   test('link and none drafts are never invalid', () => {
     // Linking an existing person is a PATCH; none of the create rules apply.
-    expect(validateDraft({ ...createDraft(), mode: 'link', instChoice: null }, staged)).toEqual([]);
+    expect(validateDraft({ ...createDraft(), mode: 'link', instChoices: [] }, staged)).toEqual([]);
     expect(validateDraft(draftFromAuthor({ author_id: 1 }), staged)).toEqual([]);
   });
 
   test('reports every problem at once rather than stopping at the first', () => {
-    const d = createDraft({ instChoice: 99 });
+    const d = createDraft({ instChoices: [99] });
     d.fields = { ...d.fields, last_name: '', display_name: '' };
     expect(validateDraft(d, staged)).toHaveLength(3);
   });
@@ -472,7 +474,7 @@ describe('buildPersonPayload', () => {
       orcid: 'ORCID:0000-0002-1825-0097',
     }),
     mode: 'create',
-    instChoice: 1,
+    instChoices: [1],
   });
 
   test('sends the display name and a primary name row', () => {
@@ -506,7 +508,7 @@ describe('buildPersonPayload', () => {
   });
 
   test('marks old institutions with date_made_old_institution and leaves the current one unmarked', () => {
-    const p = buildPersonPayload({ ...draft(), instChoice: 1, oldInstChoice: 2 }, staged, NOW);
+    const p = buildPersonPayload({ ...draft(), instChoices: [1], oldInstChoices: [2] }, staged, NOW);
     expect(p.institutions).toEqual([
       { institution: 'Caltech' },
       { institution: 'MRC LMB', date_made_old_institution: NOW },
@@ -514,7 +516,7 @@ describe('buildPersonPayload', () => {
   });
 
   test('an old-only draft sends no address, since the address follows the current institution', () => {
-    const p = buildPersonPayload({ ...draft(), instChoice: null, oldInstChoice: 1 }, staged, NOW);
+    const p = buildPersonPayload({ ...draft(), instChoices: [], oldInstChoices: [1] }, staged, NOW);
     expect(p.institutions).toEqual([{ institution: 'Caltech', date_made_old_institution: NOW }]);
     expect(p).not.toHaveProperty('city');
     expect(p).not.toHaveProperty('street_address');
@@ -562,7 +564,7 @@ describe('buildCommitPlan', () => {
   test('a create draft creates the person, links the lab, then patches the author', () => {
     // laboratory_person cannot be nested in PersonSchemaPost, so the lab link is a
     // separate call that can only run once the person exists.
-    const plan = buildCommitPlan([base({ mode: 'create', instChoice: 1 })], staged, NOW);
+    const plan = buildCommitPlan([base({ mode: 'create', instChoices: [1] })], staged, NOW);
     expect(plan[0].steps.map((s) => s.kind)).toEqual(['createPerson', 'linkLab', 'linkAuthor']);
     expect(plan[0].personCurie).toBe(null);
     expect(plan[0].steps[1].laboratory_curie).toBe('WB:WBPerson1234');
@@ -570,7 +572,7 @@ describe('buildCommitPlan', () => {
 
   test('omits the lab step when the chosen institution has no lab', () => {
     const noLab = [{ ...staged[0], lab: null }];
-    const plan = buildCommitPlan([base({ mode: 'create', instChoice: 1 })], noLab, NOW);
+    const plan = buildCommitPlan([base({ mode: 'create', instChoices: [1] })], noLab, NOW);
     expect(plan[0].steps.map((s) => s.kind)).toEqual(['createPerson', 'linkAuthor']);
   });
 
@@ -579,7 +581,7 @@ describe('buildCommitPlan', () => {
     // create after a failed lab link or author patch would burn another AGRKB id
     // and leave a duplicate person behind.
     const plan = buildCommitPlan(
-      [base({ mode: 'create', instChoice: 1, createdPersonCurie: 'AGRKB:101000000000441' })],
+      [base({ mode: 'create', instChoices: [1], createdPersonCurie: 'AGRKB:101000000000441' })],
       staged, NOW,
     );
     expect(plan[0].steps.map((s) => s.kind)).toEqual(['linkLab', 'linkAuthor']);
@@ -587,14 +589,14 @@ describe('buildCommitPlan', () => {
   });
 
   test('carries the built person payload on the create step', () => {
-    const plan = buildCommitPlan([base({ mode: 'create', instChoice: 1 })], staged, NOW);
+    const plan = buildCommitPlan([base({ mode: 'create', instChoices: [1] })], staged, NOW);
     expect(plan[0].steps[0].payload.display_name).toBe('Ann Doe');
     expect(plan[0].steps[0].payload.institutions).toEqual([{ institution: 'Caltech' }]);
   });
 
   test('plans each author separately and keeps them in order', () => {
     const plan = buildCommitPlan([
-      base({ authorId: 41, mode: 'create', instChoice: 1 }),
+      base({ authorId: 41, mode: 'create', instChoices: [1] }),
       base({ authorId: 42 }),
       base({ authorId: 43, mode: 'link', selectedPerson: { curie: 'AGRKB:101000000000012' } }),
     ], staged, NOW);
@@ -671,7 +673,7 @@ describe('buildCommitPlan — not redoing work already committed', () => {
   test('skips a create whose person was already created and linked', () => {
     expect(buildCommitPlan([base({
       mode: 'create',
-      instChoice: 1,
+      instChoices: [1],
       createdPersonCurie: 'AGRKB:441',
       committedPersonCurie: 'AGRKB:441',
     })], staged, NOW)).toEqual([]);
@@ -681,7 +683,7 @@ describe('buildCommitPlan — not redoing work already committed', () => {
     // Partial failure: the person was minted, the link failed. The create step is
     // gone but the rest must still run.
     const plan = buildCommitPlan([base({
-      mode: 'create', instChoice: 1, createdPersonCurie: 'AGRKB:441',
+      mode: 'create', instChoices: [1], createdPersonCurie: 'AGRKB:441',
     })], staged, NOW);
     expect(plan[0].steps.map((s) => s.kind)).toEqual(['linkLab', 'linkAuthor']);
   });
@@ -691,9 +693,9 @@ describe('buildCommitPlan — not redoing work already committed', () => {
     // silently creates a duplicate row.
     const plan = buildCommitPlan([base({
       mode: 'create',
-      instChoice: 1,
+      instChoices: [1],
       createdPersonCurie: 'AGRKB:441',
-      labLinkedCurie: 'WB:WBPerson1234',
+      labsLinked: ['WB:WBPerson1234'],
     })], staged, NOW);
     expect(plan[0].steps.map((s) => s.kind)).toEqual(['linkAuthor']);
   });
@@ -701,9 +703,9 @@ describe('buildCommitPlan — not redoing work already committed', () => {
   test('plans the lab step again when the chosen institution now names a different lab', () => {
     const plan = buildCommitPlan([base({
       mode: 'create',
-      instChoice: 1,
+      instChoices: [1],
       createdPersonCurie: 'AGRKB:441',
-      labLinkedCurie: 'WB:WBPersonOTHER',
+      labsLinked: ['WB:WBPersonOTHER'],
     })], staged, NOW);
     expect(plan[0].steps.map((s) => s.kind)).toEqual(['linkLab', 'linkAuthor']);
   });
@@ -897,9 +899,6 @@ describe('stagedCountryPatch', () => {
     ['two parts name one, neither a university', 'Institute of Genetics, Tokyo Hospital, Tokyo, Japan'],
     ['no part names one', 'Some Lab, Tokyo, Japan'],
     ['there is no city', 'University of Tokyo, Japan'],
-    ['several affiliations share the string', 'Lab A; University of Tokyo, Tokyo, Japan'],
-    ['several affiliations, the university in one', 'Institute A, Kyushu University, Fukuoka, Japan; '
-      + 'Japan Agency, Fukuoka, Japan'],
   ])('sets only the country, keeping the whole line, when %s', (_, raw) => {
     expect(stagedCountryPatch(stage(raw), terms)).toEqual({ country: '1', countryText: '' });
   });
@@ -1234,5 +1233,127 @@ describe('corresponding author', () => {
   test('does not move the suggested workflow status', () => {
     const plan = buildCommitPlan([draft({ corresponding: true })], []);
     expect(suggestWorkflowStatus(plan, [draft({ corresponding: true })], 'ATP:0000109')).toBe('ATP:0000109');
+  });
+});
+
+describe('several affiliations in one string', () => {
+  const OSLO = 'Department of Biosciences, University of Oslo, P.O. Box 1066, Blindern, NO-0316 Oslo, Norway';
+  const NTNU = 'Department of Clinical and Molecular Medicine, Norwegian University of Science and Technology, '
+    + '7491, Trondheim, Norway';
+  const STOLAV = "Clinic of Laboratory Medicine, St. Olav's Hospital, Trondheim, Norway";
+  const CRESCO = 'CRESCO - Centre for Embryology and Healthy Development, University of Oslo and Oslo University '
+    + 'Hospital, Oslo, Norway';
+  // AGRKB:101000001187885, as PubMed gives it.
+  const authors = [
+    { author_id: 1, author_order: 1, affiliations: [`${OSLO}.`] },
+    { author_id: 6, author_order: 6, affiliations: [`${NTNU}; ${STOLAV}.`] },
+    { author_id: 7, author_order: 7, affiliations: [`${NTNU}; ${STOLAV}.`] },
+    { author_id: 8, author_order: 8, affiliations: [`${OSLO}; ${CRESCO}.`] },
+  ];
+
+  test('splits a ";"-joined string when every part is a whole affiliation', () => {
+    expect(affiliationParts(`${NTNU}; ${STOLAV}.`)).toEqual([NTNU, `${STOLAV}.`]);
+  });
+
+  test('keeps one address written with ";" for commas whole, and parses it', () => {
+    const raw = 'Fishery Survey of India; Beach Road; Visakhapatnam; Andhra Pradesh; India.';
+    expect(affiliationParts(raw)).toEqual([raw]);
+    const [inst] = stagedInstitutionsFromAuthors([{ author_id: 1, affiliations: [raw] }]);
+    expect(inst).toMatchObject({ raw, countryText: 'India' });
+    expect(inst.street).toMatch(/^Fishery Survey of India\nBeach Road/);
+    expect(inst.street).not.toContain(';');
+  });
+
+  test('drops an email part rather than refusing to split', () => {
+    expect(affiliationParts(`${NTNU}; Electronic address: someone@ntnu.no; ${STOLAV}`)).toEqual([NTNU, STOLAV]);
+    expect(affiliationParts(`${NTNU};`)).toEqual([NTNU]);
+    expect(affiliationParts(`${NTNU}; and.`)).toEqual([NTNU]);
+  });
+
+  test('gives each affiliation its own number, once per paper, with the authors who gave it', () => {
+    const staged = stagedInstitutionsFromAuthors(authors);
+    expect(staged.map((s) => [s.number, s.raw, s.authorOrders])).toEqual([
+      [1, `${OSLO}.`, [1, 8]],
+      [2, NTNU, [6, 7]],
+      [3, `${STOLAV}.`, [6, 7]],
+      [4, `${CRESCO}.`, [8]],
+    ]);
+    expect(staged[1]).toMatchObject({ city: 'Trondheim', postal_code: '7491', countryText: 'Norway' });
+  });
+
+  test('ticks all of each author\'s affiliations, the first giving the address', () => {
+    const staged = stagedInstitutionsFromAuthors(authors);
+    expect(authors.map((a) => draftFromAuthor(a, staged).instChoices)).toEqual([[1], [2, 3], [2, 3], [1, 4]]);
+    expect(authors.map((a) => draftFromAuthor(a, staged).addressInst)).toEqual([1, 2, 2, 1]);
+  });
+
+  test('shortens each part on its own', () => {
+    const terms = [{ value: 9, label: 'Norway', synonyms: [] }];
+    const staged = stagedInstitutionsFromAuthors(authors);
+    expect(stagedCountryPatch(staged[1], terms).institution)
+      .toBe('Norwegian University of Science and Technology; Trondheim, Norway');
+    expect(stagedCountryPatch(staged[2], terms).institution).toBe("St. Olav's Hospital; Trondheim, Norway");
+  });
+});
+
+describe('several institutions per person', () => {
+  const NOW = '2026-12-18T12:00:00.000Z';
+  const inst = (number, institution, over = {}) => ({
+    ...stagedInstitutionsFromAuthors([{ author_id: 1, affiliations: [institution] }])[0],
+    number, institution, ...over,
+  });
+  const staged = [
+    inst(1, 'NTNU; Trondheim, Norway', { city: 'Trondheim', lab: 'WB:LAB1' }),
+    inst(2, "St. Olav's Hospital; Trondheim, Norway", { city: 'Trondheim', street: 'Clinic', lab: 'WB:LAB2' }),
+    inst(3, 'NTNU; Trondheim, Norway', { lab: 'WB:LAB1' }),
+    inst(4, 'University of Oslo; Oslo, Norway', { city: 'Oslo' }),
+  ];
+  const draft = (over) => ({
+    ...draftFromAuthor({ author_id: 41, name: 'Lars Hagen', last_name: 'Hagen' }),
+    mode: 'create',
+    ...over,
+  });
+
+  test('toggleInstitution keeps current and old apart and moves the address along', () => {
+    let d = draft({});
+    d = { ...d, ...toggleInstitution(d, 1, 'current') };
+    expect(d).toMatchObject({ instChoices: [1], addressInst: 1 });
+    d = { ...d, ...toggleInstitution(d, 2, 'current'), addressInst: 2 };
+    d = { ...d, ...toggleInstitution(d, 2, 'old') };
+    expect(d).toMatchObject({ instChoices: [1], oldInstChoices: [2], addressInst: 1 });
+    d = { ...d, ...toggleInstitution(d, 1, 'current') };
+    expect(d).toMatchObject({ instChoices: [], addressInst: null });
+    d = { ...d, ...toggleInstitution(d, 2, 'current') };
+    expect(d).toMatchObject({ instChoices: [2], oldInstChoices: [], addressInst: 2 });
+  });
+
+  test('addressInstitution falls back to the first current one', () => {
+    expect(addressInstitution(draft({ instChoices: [2, 1], addressInst: 1 }))).toBe(1);
+    expect(addressInstitution(draft({ instChoices: [2, 1], addressInst: 4 }))).toBe(2);
+    expect(addressInstitution(draft({ instChoices: [] }))).toBe(null);
+  });
+
+  test('sends every ticked institution once, and the address of the marked one', () => {
+    const p = buildPersonPayload(draft({ instChoices: [1, 2, 3], oldInstChoices: [4], addressInst: 2 }), staged, NOW);
+    expect(p.institutions).toEqual([
+      { institution: 'NTNU; Trondheim, Norway' },
+      { institution: "St. Olav's Hospital; Trondheim, Norway" },
+      { institution: 'University of Oslo; Oslo, Norway', date_made_old_institution: NOW },
+    ]);
+    expect(p).toMatchObject({ street_address: 'Clinic', city: 'Trondheim' });
+  });
+
+  test('links the lab of every current institution once, skipping labs already linked', () => {
+    const steps = (over) => buildCommitPlan([draft(over)], staged, NOW)[0].steps
+      .filter((s) => s.kind === 'linkLab').map((s) => s.laboratory_curie);
+    expect(steps({ instChoices: [1, 2, 3], oldInstChoices: [] })).toEqual(['WB:LAB1', 'WB:LAB2']);
+    expect(steps({ instChoices: [1, 2], createdPersonCurie: 'AGRKB:441', labsLinked: ['WB:LAB1'] }))
+      .toEqual(['WB:LAB2']);
+    expect(steps({ instChoices: [4], oldInstChoices: [2] })).toEqual([]);
+  });
+
+  test('flags each institution ticked as both current and old', () => {
+    expect(validateDraft(draft({ instChoices: [1, 2], oldInstChoices: [2] }), staged))
+      .toEqual(['Institution 2 cannot be both current and old.']);
   });
 });

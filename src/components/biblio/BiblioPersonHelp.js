@@ -107,8 +107,11 @@ export const AUTHORS_HELP = helpPopover('biblio-person-authors-help', 'Authors a
     <ul style={LIST}>
       <li>Standard name and last name are required. First, middle, ORCID (the id only) and
         email are optional.</li>
-      <li>Choose a current institution, and optionally an old one, from the numbered list in
-        Institutions. The current one also supplies the address, webpage, comment and lab.</li>
+      <li>Tick any number of current and old institutions from the numbered list in
+        Institutions. All of the author&rsquo;s own affiliations start ticked as current.</li>
+      <li>&ldquo;address&rdquo; marks the current institution that supplies the address,
+        webpage and comment, the author&rsquo;s first affiliation to start; a person has one
+        address. Every current institution with a lab adds the person to that lab.</li>
     </ul>
     <p style={PARA}>
       <strong>Corresponding.</strong> Tick or untick &ldquo;corresponding&rdquo; on any
@@ -134,16 +137,18 @@ export const INSTITUTIONS_HELP = helpPopover('biblio-person-institutions-help', 
   <>
     <ul style={LIST}>
       <li>Each different affiliation on this paper is listed once and numbered, so that
-        authors at the same place share it. You can add others with
-        &ldquo;+ add institution&rdquo;.</li>
+        authors at the same place share it, with the numbers of the authors who gave it.
+        An author with several affiliations (written with &ldquo;;&rdquo; between them) gets
+        one entry for each. You can add others with &ldquo;+ add institution&rdquo;.</li>
       <li>The fields are filled in from the affiliation, which is shown above them; check
         them against it. The institution reads &ldquo;Name; City State, Country&rdquo;, or the
         whole affiliation when its name can&rsquo;t be told. Add any other affiliation after the
         country, such as &ldquo;; WormBase&rdquo;.</li>
-      <li>When you create a person, the institution you choose for them, and its address,
-        webpage and comment, are copied onto that person. No institution record is created
-        in ABC.</li>
-      <li>If you pick a lab, the new person is also added as a member of that existing lab.</li>
+      <li>When you create a person, the institutions you tick for them are copied onto that
+        person, with the address, webpage and comment of the one marked
+        &ldquo;address&rdquo;. No institution record is created in ABC.</li>
+      <li>If you pick a lab here, a person created with this as a current institution is
+        also added as a member of that existing lab.</li>
     </ul>
     <p style={{ marginBottom: 0 }}>
       Nothing here is saved unless an author uses it and you press Commit.

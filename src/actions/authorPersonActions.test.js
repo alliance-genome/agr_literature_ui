@@ -157,14 +157,31 @@ describe('executeCommitPlan', () => {
       ],
     })]);
 
-    expect(result.labLinkedCurie).toBe('WB:WBPerson1234');
+    expect(result.labsLinked).toEqual(['WB:WBPerson1234']);
+  });
+
+  test('links several labs and reports each one', async () => {
+    api.post.mockImplementation((url) => (url === '/person/'
+      ? Promise.resolve({ data: { curie: 'AGRKB:441' } })
+      : Promise.resolve({ data: {} })));
+    api.patch.mockResolvedValue({ data: {} });
+    const [result] = await executeCommitPlan([createPlan(41, {
+      steps: [
+        { kind: 'createPerson', payload: { display_name: 'Ann Doe' } },
+        { kind: 'linkLab', laboratory_curie: 'WB:LAB1' },
+        { kind: 'linkLab', laboratory_curie: 'WB:LAB2' },
+        { kind: 'linkAuthor', author_id: 41 },
+      ],
+    })]);
+    expect(api.post).toHaveBeenCalledWith('/laboratory_person/', { laboratory_curie: 'WB:LAB2', person_curie: 'AGRKB:441' });
+    expect(result.labsLinked).toEqual(['WB:LAB1', 'WB:LAB2']);
   });
 
   test('reports no lab when the plan had no lab step', async () => {
     api.post.mockResolvedValue({ data: { curie: 'AGRKB:441' } });
     api.patch.mockResolvedValue({ data: {} });
     const [result] = await executeCommitPlan([createPlan()]);
-    expect(result.labLinkedCurie).toBe(null);
+    expect(result.labsLinked).toEqual([]);
   });
 
   test('does not report a lab whose link call failed', async () => {
@@ -180,7 +197,7 @@ describe('executeCommitPlan', () => {
       ],
     })]);
 
-    expect(result.labLinkedCurie).toBe(null);
+    expect(result.labsLinked).toEqual([]);
     expect(result.createdPersonCurie).toBe('AGRKB:441');
   });
 

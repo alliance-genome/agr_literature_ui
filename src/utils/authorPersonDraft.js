@@ -126,7 +126,8 @@ export const nameFrequencyLine = (author, nameFrequency) => {
 
 /**
  * The staged institution objects for a reference: one per distinct affiliation
- * string across every author, numbered from 1.
+ * across every author, numbered from 1. A string of several affiliations joined with
+ * ";" counts as each of them (see affiliationParts).
  *
  * These are page scratch, never database rows. An author's draft refers to one by
  * its number for its current institution and another for an old one, exactly as
@@ -271,8 +272,10 @@ export const parseAffiliation = (raw) => {
   // PubMed affiliations routinely end with "Electronic address: someone@place.edu".
   const text = String(raw).split(/electronic address\s*:/i)[0];
 
+  // A ";" here separates address parts like a comma: strings holding several
+  // affiliations were already split apart by affiliationParts.
   const segments = text
-    .split(',')
+    .split(/[,;]/)
     .map((part) => part.trim().replace(/\.$/, '').trim())
     .filter((part) => part && !part.includes('@'));
 
@@ -327,6 +330,10 @@ export const parseAffiliation = (raw) => {
   // segment, and that segment is the place, not the city it sits in.
   if (segments.length >= 2 && !namesInstitution(last())) {
     result.city = segments.pop();
+    // "NTNU, 7491, Trondheim, Norway": the code on its own just before the city.
+    if (!result.postal_code && segments.length >= 2 && POSTAL_ONLY.test(last())) {
+      result.postal_code = segments.pop();
+    }
   }
 
   // Whatever is left are the address lines, one per line in the order they were
@@ -354,8 +361,8 @@ const institutionName = (street) => {
 export const institutionLine = ({ street, city, state }, countryName) => {
   const found = institutionName(street);
   const place = trimmed(city).replace(/\s+cedex(\s+\d+)?$/i, '');
-  // A ";" anywhere means several affiliations in one string; a digit, a code left in the city.
-  if (found.length !== 1 || (street || '').includes(';') || !place || /[\d;]/.test(place) || !countryName) return '';
+  // A digit means a code was left in the city.
+  if (found.length !== 1 || !place || /\d/.test(place) || !countryName) return '';
   return `${found[0]}; ${[place, trimmed(state)].filter(Boolean).join(' ')}, ${countryName}`;
 };
 
@@ -378,9 +385,36 @@ export const stagedCountryPatch = (inst, terms) => {
 
 const stagedAddress = ({ country, ...address }) => ({ ...address, country: '', countryText: country });
 
-const blankStagedInstitution = (number, raw = '') => ({
+// Parts after a ";" that are no affiliation: "Electronic address: someone@place.edu",
+// a bare address, or the "and." PubMed leaves when it split a list of affiliations.
+const NOT_AN_AFFILIATION = /^((electronic address\s*:\s*)?\S+@\S+|and\.?|\.)$/i;
+
+/**
+ * The separate affiliations in one author affiliation string. PubMed joins an
+ * author's several affiliations with ";", e.g. "Dept A, NTNU, Trondheim, Norway; St.
+ * Olav's Hospital, Trondheim, Norway". Split only when every part is a whole
+ * affiliation (has its own commas): a few papers write one address with ";" in place
+ * of commas ("Fishery Survey of India; Beach Road; Visakhapatnam; India"), and that
+ * stays one.
+ */
+export const affiliationParts = (affiliation) => {
+  const text = affiliation === null || affiliation === undefined ? '' : String(affiliation).trim();
+  if (!text) return [];
+  const parts = text.split(';').map((part) => part.trim()).filter((part) => part && !NOT_AN_AFFILIATION.test(part));
+  // One affiliation and some leftovers ("…, Fukuoka, Japan; and.") is that affiliation.
+  if (parts.length === 1 && text.includes(';')) return parts;
+  return parts.length > 1 && parts.every((part) => part.includes(',')) ? parts : [text];
+};
+
+// The same affiliation, whether or not it closed its string: "…, Oslo, Norway." alone
+// and "…, Oslo, Norway; CRESCO, …" are one place.
+const affiliationKey = (part) => String(part).trim().replace(/[.\s]+$/, '');
+
+const blankStagedInstitution = (number, raw = '', authorOrders = []) => ({
   number,
   raw,
+  // The order numbers of the authors on this paper who gave it, for the curator.
+  authorOrders,
   // The whole line until stagedCountryPatch can shorten it; `raw` always keeps it.
   institution: raw,
   // Supplies street, city, state and postal_code. The parsed country is text
@@ -412,16 +446,24 @@ export const appendStagedInstitution = (staged) => {
 
 export const stagedInstitutionsFromAuthors = (authors) => {
   if (!Array.isArray(authors)) return [];
-  const seen = new Set();
+  const byKey = new Map();
   const staged = [];
   for (const author of authors) {
     if (!author || !Array.isArray(author.affiliations)) continue;
+    const order = author.author_order;
     for (const affiliation of author.affiliations) {
-      if (affiliation === null || affiliation === undefined) continue;
-      const raw = String(affiliation).trim();
-      if (!raw || seen.has(raw)) continue;
-      seen.add(raw);
-      staged.push(blankStagedInstitution(staged.length + 1, raw));
+      for (const raw of affiliationParts(affiliation)) {
+        const key = affiliationKey(raw);
+        let inst = byKey.get(key);
+        if (!inst) {
+          inst = blankStagedInstitution(staged.length + 1, raw, []);
+          byKey.set(key, inst);
+          staged.push(inst);
+        }
+        if (order !== null && order !== undefined && !inst.authorOrders.includes(order)) {
+          inst.authorOrders.push(order);
+        }
+      }
     }
   }
   return staged;
@@ -455,18 +497,21 @@ export const draftFromAuthor = (author, stagedInstitutions) => {
 
   // The paper already says where this author is, so pre-select the matching staged
   // institution rather than making the curator re-pick what was extracted for them.
-  // Trimmed on both sides, because stagedInstitutionsFromAuthors trims when it
-  // deduplicates and an untrimmed lookup would miss its own entry.
+  // Matched by the same key stagedInstitutionsFromAuthors deduplicates by, so the
+  // lookup finds its own entry.
   //
-  // Only the first affiliation, and only the current slot: one institution can be
-  // current, and nothing in an affiliation list says which places someone has left.
-  const firstAffiliation = (Array.isArray(a.affiliations) ? a.affiliations : [])
-    .map((value) => (value === null || value === undefined ? '' : String(value).trim()))
-    .find(Boolean) || '';
-  const matched = firstAffiliation
-    ? (Array.isArray(stagedInstitutions) ? stagedInstitutions : [])
-      .find((inst) => inst && String(inst.raw).trim() === firstAffiliation)
-    : null;
+  // Every affiliation the author gave is ticked as current, in the order given -- each
+  // part of a ";"-joined string too -- and the first supplies the address (Cecilia,
+  // 2026-12-18). Never an old one: a paper says where someone is, not where they were.
+  const stagedList = Array.isArray(stagedInstitutions) ? stagedInstitutions : [];
+  const instChoices = [];
+  for (const affiliation of (Array.isArray(a.affiliations) ? a.affiliations : [])) {
+    for (const part of affiliationParts(affiliation)) {
+      const matched = stagedList.find((inst) => inst && inst.raw
+        && affiliationKey(inst.raw) === affiliationKey(part));
+      if (matched && !instChoices.includes(matched.number)) instChoices.push(matched.number);
+    }
+  }
   // Store the bare id; buildPersonPayload re-applies the ORCID: prefix, so editing
   // and rebuilding cannot produce ORCID:ORCID:...
   const orcid = typeof a.orcid === 'string'
@@ -492,8 +537,15 @@ export const draftFromAuthor = (author, stagedInstitutions) => {
       orcid,
       email: '',
     },
-    instChoice: matched ? matched.number : null,
-    oldInstChoice: null,
+    // Staged institution numbers. A person can have several current and several old
+    // institutions but only one address, so addressInst names the current one that
+    // supplies it (see toggleInstitution, which keeps it among instChoices).
+    instChoices,
+    oldInstChoices: [],
+    addressInst: instChoices.length > 0 ? instChoices[0] : null,
+    // Labs already linked to the person this draft created, so a retry never posts
+    // the same laboratory_person pair twice.
+    labsLinked: [],
     createdPersonCurie: null,
     // The author's corresponding-author flag, and what is stored, so Commit writes it
     // only when the curator changed it. Cecilia marks corresponding authors here
@@ -506,6 +558,39 @@ export const draftFromAuthor = (author, stagedInstitutions) => {
 
 /** Whether a draft's corresponding-author box differs from what is stored. */
 export const correspondingChanged = (draft) => !!draft && !!draft.corresponding !== !!draft.correspondingStored;
+
+const numberList = (value) => (Array.isArray(value) ? value : []);
+
+/**
+ * The staged institution that supplies a create draft's address, webpage and comment:
+ * the one the curator marked, or the first current one if that is no longer ticked.
+ */
+export const addressInstitution = (draft) => {
+  const current = numberList(draft && draft.instChoices);
+  if (current.length === 0) return null;
+  return current.includes(draft.addressInst) ? draft.addressInst : current[0];
+};
+
+/**
+ * The draft patch for ticking or unticking staged institution `number` as current
+ * (slot 'current') or old (slot 'old'). The two are exclusive: ticking one unticks the
+ * other, since a person being created cannot be both at a place and gone from it. The
+ * address follows the current list: the first one ticked supplies it, and unticking it
+ * passes it to the next.
+ */
+export const toggleInstitution = (draft, number, slot) => {
+  let current = numberList(draft && draft.instChoices);
+  let old = numberList(draft && draft.oldInstChoices);
+  if (slot === 'current') {
+    current = current.includes(number) ? current.filter((n) => n !== number) : [...current, number];
+    old = old.filter((n) => n !== number);
+  } else {
+    old = old.includes(number) ? old.filter((n) => n !== number) : [...old, number];
+    current = current.filter((n) => n !== number);
+  }
+  const address = current.includes(draft && draft.addressInst) ? draft.addressInst : (current[0] ?? null);
+  return { instChoices: current, oldInstChoices: old, addressInst: address };
+};
 
 const stagedByNumber = (staged, number) =>
   (Array.isArray(staged) ? staged : []).find((s) => s && s.number === number) || null;
@@ -545,19 +630,17 @@ export const validateDraft = (draft, stagedInstitutions) => {
   // created, and would post two person_institution rows with the same name, one of
   // them already retired. (A person who left and later returned is a real case, but
   // that is an edit to an existing person, not a create.)
-  if (draft.instChoice !== null && draft.instChoice !== undefined
-      && draft.instChoice === draft.oldInstChoice) {
-    errors.push('The same institution cannot be both current and old.');
+  const current = numberList(draft.instChoices);
+  const old = numberList(draft.oldInstChoices);
+  for (const number of current.filter((n) => old.includes(n))) {
+    errors.push(`Institution ${number} cannot be both current and old.`);
   }
 
   // Institutions are optional: PersonSchemaPost makes them so, and plenty of authors
   // give no affiliation a curator would vouch for. person_editor.cgi required one;
   // that was its convention, not a constraint ABC shares. A chosen one still has to
   // be usable, so the checks below apply only to what was actually picked.
-  const chosen = [draft.instChoice, draft.oldInstChoice].filter(
-    (n) => n !== null && n !== undefined,
-  );
-  for (const number of chosen) {
+  for (const number of [...new Set([...current, ...old])]) {
     const staged = stagedByNumber(stagedInstitutions, number);
     if (!staged) {
       errors.push(`Institution ${number} is no longer on the page.`);
@@ -578,8 +661,11 @@ const trimmed = (value) => (value === null || value === undefined ? '' : String(
  * laboratory_person is an association between two independently-created objects,
  * so it cannot be nested and is posted separately once the person exists.
  *
- * The address, webpage and comment come from the CURRENT staged institution: they
- * describe where the person is, so an old-only draft supplies none of them.
+ * Every ticked institution is sent, current ones unmarked and old ones with
+ * date_made_old_institution; the same name twice is sent once. The address, webpage
+ * and comment come from the one current institution marked for the address
+ * (addressInstitution): they describe where the person is, so an old-only draft
+ * supplies none of them.
  * `now` is injected so the old-institution timestamp is testable.
  */
 export const buildPersonPayload = (draft, stagedInstitutions, now = new Date().toISOString()) => {
@@ -599,17 +685,24 @@ export const buildPersonPayload = (draft, stagedInstitutions, now = new Date().t
   const email = trimmed(fields.email);
   if (email) payload.emails = [{ email_address: email }];
 
-  const current = stagedByNumber(stagedInstitutions, draft && draft.instChoice);
+  // Two departments of one university both shorten to "Baylor College of Medicine;
+  // Houston TX, …", and one person_institution row says it.
   const institutions = [];
-  if (current) institutions.push({ institution: trimmed(current.institution) });
-  const old = stagedByNumber(stagedInstitutions, draft && draft.oldInstChoice);
-  if (old) {
-    institutions.push({
-      institution: trimmed(old.institution),
-      date_made_old_institution: now,
-    });
-  }
+  const named = new Set();
+  const addInstitutions = (numbers, extra) => {
+    for (const number of numberList(numbers)) {
+      const inst = stagedByNumber(stagedInstitutions, number);
+      const name = inst ? trimmed(inst.institution) : '';
+      if (!name || named.has(name)) continue;
+      named.add(name);
+      institutions.push({ institution: name, ...extra });
+    }
+  };
+  addInstitutions(draft && draft.instChoices, {});
+  addInstitutions(draft && draft.oldInstChoices, { date_made_old_institution: now });
   if (institutions.length) payload.institutions = institutions;
+
+  const current = stagedByNumber(stagedInstitutions, addressInstitution(draft));
 
   // Address, webpage and comment describe the place the person is now, so they are
   // only meaningful alongside a current institution.
@@ -750,9 +843,9 @@ export const duplicatePersonErrors = (authors, drafts) => {
  * carries `kind` (unlink | removeStub | link | create | corresponding) so the caller
  * knows what a result means for the screen.
  *
- * A create is up to three calls -- POST /person/, POST /laboratory_person/, PATCH
- * /author/{id} -- because a lab link is an association and cannot ride along in
- * the person payload.
+ * A create is POST /person/, then one POST /laboratory_person/ per lab of its current
+ * institutions, then PATCH /author/{id} -- because a lab link is an association and
+ * cannot ride along in the person payload.
  *
  * The rule that matters most is the retry: once `createdPersonCurie` is set, the
  * create step is gone for good and the remaining steps use the curie already
@@ -815,13 +908,18 @@ export const buildCommitPlan = (
     if (!alreadyCreated) {
       steps.push({ kind: 'createPerson', payload: buildPersonPayload(draft, stagedInstitutions, now) });
     }
-    const current = stagedByNumber(stagedInstitutions, draft.instChoice);
-    // laboratory_person has no unique constraint on (laboratory_id, person_id) and its
-    // crud does not dedupe, so re-posting the same pair silently adds a duplicate row.
-    // Pinning the lab already linked is what keeps a retry from doing that.
-    if (current && current.lab && current.lab !== draft.labLinkedCurie) {
-      steps.push({ kind: 'linkLab', laboratory_curie: current.lab });
+    // The lab of every current institution, each once. laboratory_person has no unique
+    // constraint on (laboratory_id, person_id) and its crud does not dedupe, so
+    // re-posting the same pair silently adds a duplicate row. Skipping the labs already
+    // linked (labsLinked) is what keeps a retry from doing that.
+    const labs = [];
+    for (const number of numberList(draft.instChoices)) {
+      const inst = stagedByNumber(stagedInstitutions, number);
+      if (inst && inst.lab && !labs.includes(inst.lab) && !numberList(draft.labsLinked).includes(inst.lab)) {
+        labs.push(inst.lab);
+      }
     }
+    for (const lab of labs) steps.push({ kind: 'linkLab', laboratory_curie: lab });
     steps.push({ kind: 'linkAuthor', author_id: draft.authorId });
     plans.push({ kind: 'create', authorId: draft.authorId, personCurie: alreadyCreated, steps });
   }

@@ -29,6 +29,20 @@
   flex: 0 0 8.5rem;
 }
 
+/* An author's institution choices when creating a person: narrow tick columns, then
+ * the institution, which wraps. */
+.biblio-person-inst-choice {
+  font-size: 0.85rem;
+  margin: 0.2rem 0;
+}
+
+.biblio-person-inst-choice th,
+.biblio-person-inst-choice td {
+  padding: 0 0.5rem 0 0;
+  vertical-align: top;
+  font-weight: normal;
+}
+
 .biblio-person-slot-corresponding.updated {
   background-color: var(--updated-purple);
 }

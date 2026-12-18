@@ -78,6 +78,11 @@ const BiblioPersonInstitutionStaging = ({ staged, onChange, onAdd, disabled }) =
               {/* The affiliation exactly as it appears on the paper, so a curator can
                   check the fields below, which are filled from it, against it. */}
               {inst.raw || <span>added by hand — not from this paper</span>}
+              {inst.authorOrders && inst.authorOrders.length > 0 ? (
+                <span>
+                  {' '}— author{inst.authorOrders.length > 1 ? 's' : ''} {inst.authorOrders.join(', ')}
+                </span>
+              ) : null}
             </Col>
           </Row>
           <Row>
