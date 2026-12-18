@@ -23,7 +23,7 @@ import {
   stagedInstitutionsFromAuthors, appendStagedInstitution, draftFromAuthor,
   chunkIds, MATCH_CHUNK_SIZE, matchUpdate, authorsNeedingMatches, validateDraft, buildCommitPlan, suggestWorkflowStatus,
   relinksSamePerson, duplicatePersonErrors,
-  keepsExistingLink, AUTHOR_PERSON_PROCESS_ATP, AUTHOR_PERSON_DONE,
+  keepsExistingLink, statusSkipReason, AUTHOR_PERSON_PROCESS_ATP,
 } from '../../utils/authorPersonDraft';
 import { executeCommitPlan } from '../../actions/authorPersonActions';
 import {
@@ -622,23 +622,15 @@ const BiblioPerson = () => {
     // person now, which "left as-is" would wrongly suggest.
     const lostLinks = counted.filter((r) => !r.ok && (r.kind === 'link' || r.kind === 'create')
       && unlinkedThisRun.has(r.authorId)).length;
-    // Done is about every author having the right person, so a corresponding-author
-    // flag that failed (shown on its own row) does not hold it back.
-    const failedLinks = counted.filter((r) => !r.ok && r.kind !== 'corresponding').length;
 
     // The status goes last, after the links it describes. Done is never written over a
     // failed change: some author would be left without the person the curator meant,
     // so the reference is not done, and the curator is told so instead.
     let status = null;
     if (statusChanged) {
-      // An automatic status is also skipped when every change failed: nothing moved,
-      // so there is no progress to record. A status picked by hand is always written,
-      // Done aside.
-      if ((failedLinks > 0 && workflowStatus === AUTHOR_PERSON_DONE)
-          || (manualStatus === null && counted.length > 0 && applied === 0)) {
-        // 'none' when nothing went through at all, 'partial' when only some did (which
-        // only skips Done): the summary words the two differently.
-        status = { state: 'skipped', atp: workflowStatus, reason: applied === 0 ? 'none' : 'partial' };
+      const skipped = statusSkipReason(counted, workflowStatus, manualStatus !== null);
+      if (skipped) {
+        status = { state: 'skipped', atp: workflowStatus, reason: skipped };
       } else {
         try {
           await transitionWorkflowTag({

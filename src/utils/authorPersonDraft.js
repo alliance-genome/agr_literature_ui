@@ -739,6 +739,30 @@ export const AUTHOR_PERSON_STATUSES = [
   { atp: AUTHOR_PERSON_DONE, label: 'Done' },
 ];
 
+/**
+ * Why a commit's workflow status must not be written, or null to write it. `results`
+ * are the commit's results (failed unlinks already forgiven by the caller).
+ *
+ * Done is never written over a failed link change: some author would be left without
+ * the person the curator meant. An automatic status is also skipped when no link change
+ * went through at all: nothing moved, so there is no progress to record. A status picked
+ * by hand is always written, Done aside. Corresponding-author flags count for neither:
+ * the status is about authors having the right person, so a failed flag does not hold
+ * Done back and a saved one is no progress.
+ *
+ * 'none' when no link change went through, 'partial' when only some did; the summary
+ * words the two differently.
+ */
+export const statusSkipReason = (results, workflowStatus, pickedByHand) => {
+  const links = (Array.isArray(results) ? results : []).filter((r) => r.kind !== 'corresponding');
+  const applied = links.filter((r) => r.ok).length;
+  const failed = links.length - applied;
+  const reason = applied === 0 ? 'none' : 'partial';
+  if (failed > 0 && workflowStatus === AUTHOR_PERSON_DONE) return reason;
+  if (!pickedByHand && links.length > 0 && applied === 0) return reason;
+  return null;
+};
+
 /** A draft whose author is linked now and is not staged to be unlinked. */
 export const keepsExistingLink = (draft) => !!(draft && draft.isLinked && !draft.pendingUnlink);
 

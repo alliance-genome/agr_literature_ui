@@ -14,6 +14,7 @@ import {
   buildPersonPayload,
   buildCommitPlan,
   toggleInstitution,
+  statusSkipReason,
   addressInstitution,
   correspondingChanged,
   appendStagedInstitution,
@@ -1355,5 +1356,37 @@ describe('several institutions per person', () => {
   test('flags each institution ticked as both current and old', () => {
     expect(validateDraft(draft({ instChoices: [1, 2], oldInstChoices: [2] }), staged))
       .toEqual(['Institution 2 cannot be both current and old.']);
+  });
+});
+
+describe('statusSkipReason', () => {
+  const ok = (kind) => ({ kind, ok: true });
+  const bad = (kind) => ({ kind, ok: false });
+  const IN_PROGRESS = 'ATP:0000377';
+
+  test('writes the status when the link changes went through', () => {
+    expect(statusSkipReason([ok('link'), ok('create')], AUTHOR_PERSON_DONE, false)).toBe(null);
+  });
+
+  test('never writes Done over a failed link change, even picked by hand', () => {
+    expect(statusSkipReason([ok('link'), bad('create')], AUTHOR_PERSON_DONE, true)).toBe('partial');
+    expect(statusSkipReason([bad('link')], AUTHOR_PERSON_DONE, true)).toBe('none');
+  });
+
+  test('skips an automatic status when no link change went through', () => {
+    expect(statusSkipReason([bad('link')], IN_PROGRESS, false)).toBe('none');
+    expect(statusSkipReason([bad('link')], IN_PROGRESS, true)).toBe(null);
+  });
+
+  test('a saved corresponding flag is no progress when every link change failed', () => {
+    expect(statusSkipReason([bad('link'), ok('corresponding')], IN_PROGRESS, false)).toBe('none');
+  });
+
+  test('a failed corresponding flag does not hold back Done', () => {
+    expect(statusSkipReason([ok('link'), bad('corresponding')], AUTHOR_PERSON_DONE, false)).toBe(null);
+  });
+
+  test('a commit of only corresponding flags leaves the status to be written', () => {
+    expect(statusSkipReason([ok('corresponding')], IN_PROGRESS, true)).toBe(null);
   });
 });
