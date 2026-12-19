@@ -15,7 +15,9 @@ import Button from 'react-bootstrap/Button';
 import Spinner from 'react-bootstrap/Spinner';
 
 import PersonCuriePicker from '../person/PersonCuriePicker';
-import { nameFrequencyLine, warningLabels } from '../../utils/authorPersonDraft';
+import {
+  nameFrequencyLine, warningLabels, correspondingChanged, toggleInstitution, addressInstitution,
+} from '../../utils/authorPersonDraft';
 
 // Enough suggestions to judge whether the right person is among them without a common
 // name filling the screen. The server ranks them and sends at most 20; "show all"
@@ -138,17 +140,6 @@ const BiblioPersonAuthorRow = ({
   const setField = (key, value) => onChange({ fields: { ...draft.fields, [key]: value } });
   const meta = metaLabel ? metaLabel(author.updated_by, author.date_updated) : null;
 
-  const instOptions = (
-    <>
-      <option value="">(none)</option>
-      {staged.map((inst) => (
-        <option key={inst.number} value={inst.number}>
-          [{inst.number}] {inst.institution || inst.raw || '(blank)'}
-        </option>
-      ))}
-    </>
-  );
-
   return (
     <div className="biblio-person-author">
       <div className="biblio-person-author-head">
@@ -187,6 +178,23 @@ const BiblioPersonAuthorRow = ({
               onChange={(e) => onChange({ mode: e.target.checked ? 'create' : 'none' })}
             />
           )}
+        </span>
+
+        {/* Every author, linked or not: whether someone is a corresponding author has
+            nothing to do with their person link. Staged like everything else here, and
+            purple until Commit writes it, as the editor marks an unsaved value. */}
+        <span
+          className={`biblio-person-slot-corresponding${correspondingChanged(draft) ? ' updated' : ''}`}
+          data-testid={`corresponding-slot-${author.author_id}`}
+        >
+          <Form.Check
+            type="checkbox"
+            id={`corresponding-${author.author_id}`}
+            label="corresponding"
+            disabled={disabled}
+            checked={!!draft.corresponding}
+            onChange={(e) => onChange({ corresponding: e.target.checked })}
+          />
         </span>
 
         <span style={{ flex: 1, minWidth: 0 }}>
@@ -396,32 +404,51 @@ const BiblioPersonAuthorRow = ({
                     onChange={(e) => setField('email', e.target.value)} />
                 </Col>
               </Row>
-              <Row>
-                <Col sm="6">
-                  <Form.Control as="select" size="sm"
-                    aria-label={`current institution for author ${author.author_id}`}
-                    value={draft.instChoice === null ? '' : String(draft.instChoice)}
-                    onChange={(e) => onChange({
-                      instChoice: e.target.value === '' ? null : Number(e.target.value),
-                    })}>
-                    {instOptions}
-                  </Form.Control>
-                  <span className="biblio-person-muted">
-                    current — address, webpage and comment come from this one
-                  </span>
-                </Col>
-                <Col sm="6">
-                  <Form.Control as="select" size="sm"
-                    aria-label={`old institution for author ${author.author_id}`}
-                    value={draft.oldInstChoice === null ? '' : String(draft.oldInstChoice)}
-                    onChange={(e) => onChange({
-                      oldInstChoice: e.target.value === '' ? null : Number(e.target.value),
-                    })}>
-                    {instOptions}
-                  </Form.Control>
-                  <span className="biblio-person-muted">old</span>
-                </Col>
-              </Row>
+              {/* One line per numbered institution. A person can have several current
+                  and several old institutions, but only one address: it comes from the
+                  current one marked "address" (the author's first affiliation to start). */}
+              {staged.length === 0 ? null : (
+                <table className="biblio-person-inst-choice">
+                  <thead>
+                    <tr className="biblio-person-muted">
+                      <th>current</th>
+                      <th>old</th>
+                      <th title="address, webpage and comment come from this one">address</th>
+                      <th>institution</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {staged.map((inst) => {
+                      const isCurrent = (draft.instChoices || []).includes(inst.number);
+                      return (
+                        <tr key={inst.number}>
+                          <td>
+                            <Form.Check type="checkbox" id={`cur-${author.author_id}-${inst.number}`}
+                              aria-label={`current institution ${inst.number} for author ${author.author_id}`}
+                              checked={isCurrent}
+                              onChange={() => onChange(toggleInstitution(draft, inst.number, 'current'))} />
+                          </td>
+                          <td>
+                            <Form.Check type="checkbox" id={`old-${author.author_id}-${inst.number}`}
+                              aria-label={`old institution ${inst.number} for author ${author.author_id}`}
+                              checked={(draft.oldInstChoices || []).includes(inst.number)}
+                              onChange={() => onChange(toggleInstitution(draft, inst.number, 'old'))} />
+                          </td>
+                          <td>
+                            <Form.Check type="radio" name={`address-${author.author_id}`}
+                              id={`addr-${author.author_id}-${inst.number}`}
+                              aria-label={`address from institution ${inst.number} for author ${author.author_id}`}
+                              disabled={!isCurrent}
+                              checked={isCurrent && addressInstitution(draft) === inst.number}
+                              onChange={() => onChange({ addressInst: inst.number })} />
+                          </td>
+                          <td>[{inst.number}] {inst.institution || inst.raw || '(blank)'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
             </>
           ) : null}
         </>
@@ -455,6 +482,14 @@ const BiblioPersonAuthorRow = ({
               {' '}and will not be created again; committing again retries only what failed.
             </div>
           ) : null}
+        </Alert>
+      ) : null}
+
+      {/* Separate from the link result above: the flag is saved on its own, so either can
+          fail while the other went through. The box stays purple until it is saved. */}
+      {draft.correspondingError ? (
+        <Alert variant="danger">
+          {draft.correspondingError}. Committing again retries it.
         </Alert>
       ) : null}
     </div>

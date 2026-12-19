@@ -23,7 +23,7 @@ import {
   stagedInstitutionsFromAuthors, appendStagedInstitution, draftFromAuthor,
   chunkIds, MATCH_CHUNK_SIZE, matchUpdate, authorsNeedingMatches, validateDraft, buildCommitPlan, suggestWorkflowStatus,
   relinksSamePerson, duplicatePersonErrors,
-  keepsExistingLink, AUTHOR_PERSON_PROCESS_ATP, AUTHOR_PERSON_DONE,
+  keepsExistingLink, statusSkipReason, AUTHOR_PERSON_PROCESS_ATP,
 } from '../../utils/authorPersonDraft';
 import { executeCommitPlan } from '../../actions/authorPersonActions';
 import {
@@ -302,7 +302,7 @@ const BiblioPerson = () => {
         // Undo needs none of them: a linked author with nothing staged plans nothing.
         committedPersonCurie: null,
         createdPersonCurie: null,
-        labLinkedCurie: null,
+        labsLinked: [],
       },
     }));
     if (!pending) setMatchesOpen((prev) => ({ ...prev, [authorId]: false }));
@@ -512,6 +512,21 @@ const BiblioPerson = () => {
 
     const collected = await executeCommitPlan(plans, (incoming) => {
       if (!mounted.current) return;
+      // Kept on the draft, not in results: results holds one message per author, and
+      // the same author's link result would overwrite or clear this one.
+      if (incoming.kind === 'corresponding') {
+        setDrafts((prev) => {
+          const draft = prev[incoming.authorId];
+          if (!draft) return prev;
+          return {
+            ...prev,
+            [incoming.authorId]: incoming.ok
+              ? { ...draft, correspondingStored: draft.corresponding, correspondingError: '' }
+              : { ...draft, correspondingError: incoming.message },
+          };
+        });
+        return;
+      }
       if (incoming.kind === 'unlink' && incoming.ok) unlinkedThisRun.add(incoming.authorId);
       const result = (!incoming.ok && (incoming.kind === 'link' || incoming.kind === 'create')
         && unlinkedThisRun.has(incoming.authorId))
@@ -543,7 +558,7 @@ const BiblioPerson = () => {
       // second commit redoes none of it:
       //   createdPersonCurie -- MATI's counter does not roll back, so re-creating
       //     would burn another AGRKB id and leave a duplicate person.
-      //   labLinkedCurie -- laboratory_person has no unique constraint, so re-posting
+      //   labsLinked -- laboratory_person has no unique constraint, so re-posting
       //     the same pair silently adds a duplicate row.
       //   committedPersonCurie -- set only on full success; it is what lets an
       //     untouched author be skipped entirely next time.
@@ -575,7 +590,9 @@ const BiblioPerson = () => {
         if (!draft) return prev;
         const pinned = { ...draft };
         if (result.createdPersonCurie) pinned.createdPersonCurie = result.createdPersonCurie;
-        if (result.labLinkedCurie) pinned.labLinkedCurie = result.labLinkedCurie;
+        if (result.labsLinked && result.labsLinked.length > 0) {
+          pinned.labsLinked = [...new Set([...(draft.labsLinked || []), ...result.labsLinked])];
+        }
         if (result.ok) {
           pinned.committedPersonCurie = result.personCurie;
           // A committed author IS a linked author, so it renders as one -- the same
@@ -611,14 +628,9 @@ const BiblioPerson = () => {
     // so the reference is not done, and the curator is told so instead.
     let status = null;
     if (statusChanged) {
-      // An automatic status is also skipped when every change failed: nothing moved,
-      // so there is no progress to record. A status picked by hand is always written,
-      // Done aside.
-      if ((failed > 0 && workflowStatus === AUTHOR_PERSON_DONE)
-          || (manualStatus === null && counted.length > 0 && applied === 0)) {
-        // 'none' when nothing went through at all, 'partial' when only some did (which
-        // only skips Done): the summary words the two differently.
-        status = { state: 'skipped', atp: workflowStatus, reason: applied === 0 ? 'none' : 'partial' };
+      const skipped = statusSkipReason(counted, workflowStatus, manualStatus !== null);
+      if (skipped) {
+        status = { state: 'skipped', atp: workflowStatus, reason: skipped };
       } else {
         try {
           await transitionWorkflowTag({

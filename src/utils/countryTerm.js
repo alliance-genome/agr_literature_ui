@@ -30,7 +30,7 @@ export const foldName = (s) => String(s || '')
 // from the vocabulary fetched with synonyms. Obsolete terms are not matched: a parsed
 // "Korea" is left for the curator to choose, not set to a term that can't be saved.
 export const matchCountry = (terms, text) => {
-  const want = foldName(text);
+  const want = foldName(text).replace(/^the /, ''); // "The Netherlands"
   if (!want) return '';
   const live = (terms || []).filter((t) => !t.is_obsolete);
   const hit = live.find((t) => foldName(t.label) === want)

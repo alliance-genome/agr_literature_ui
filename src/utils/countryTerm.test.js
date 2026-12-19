@@ -33,6 +33,7 @@ describe('countryTerm', () => {
     expect(matchCountry(TERMS, 'TURKIYE')).toBe('2');
     expect(matchCountry(TERMS, "Cote d'Ivoire")).toBe('3');
     expect(matchCountry(TERMS, 'England')).toBe('5');
+    expect(matchCountry(TERMS, 'The United Kingdom')).toBe('5');
     expect(matchCountry(TERMS, 'Korea')).toBe('');
     expect(matchCountry(TERMS, 'Atlantis')).toBe('');
     expect(matchCountry(TERMS, '')).toBe('');
