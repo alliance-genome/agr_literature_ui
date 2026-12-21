@@ -116,7 +116,8 @@ const HistoryTimeline = ({ events }) => {
   const shown = filterHistoryEvents(events, { category, mod, scriptsHidden });
   return (
     <>
-      <Form inline style={{ marginBottom: '6px' }}>
+      {/* react-bootstrap 2 / Bootstrap 5 dropped <Form inline>; lay the filters out in one row with flex (SCRUM-7063) */}
+      <Form className="d-flex flex-wrap align-items-center" style={{ marginBottom: '6px' }}>
         <Form.Select size="sm" value={category} onChange={(e) => setCategory(e.target.value)}
                       style={{ marginRight: '8px', width: 'auto' }} aria-label="history category">
           <option value="">All changes</option>
