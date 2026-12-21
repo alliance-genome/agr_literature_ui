@@ -67,6 +67,25 @@
   display: flex;
 }
 
+/* Keep Bootstrap 4's navbar spacing (SCRUM-7063). BS5 gives every navbar link
+   0.5rem side padding even without a navbar-expand-* class and drops the
+   navbar's 1rem side padding; with 14 links that made the bar ~190px wider
+   and pushed the Tester badge off a 1440px window. The mobile sidebar sets
+   its own link padding below. */
+.navbar-custom-expand {
+  --bs-navbar-padding-x: 1rem;
+  --bs-navbar-nav-link-padding-x: 0;
+}
+
+/* Bootstrap 5 draws checkboxes and radios itself with a very pale border
+   (#dee2e6, ~1.3:1 on white), so unticked ones almost vanish on the white and
+   light-blue rows. Bootstrap 4 used the browser's own controls. A mid-grey
+   border brings them back to a readable contrast; ticked ones keep Bootstrap's
+   blue (SCRUM-7063). */
+.form-check-input:not(:checked) {
+  border-color: #6c757d;
+}
+
 /* Close button row for mobile sidebar */
 .navbar-close-row {
   display: flex;
@@ -449,6 +468,12 @@
 .radio-form {
   margin: 4px 4px 4px 4px;
   padding: 2px 2px 4px 2px;
+}
+/* Bootstrap 5 floats a .form-check radio into the check's left padding
+   (margin-left: -1.5em); the 2px padding above would push it onto the end of
+   the previous label, so keep room for it (SCRUM-7063) */
+.radio-form.form-check {
+  padding-left: calc(1.5em + 2px);
 }
 .radio-span {
   display: inline-block;

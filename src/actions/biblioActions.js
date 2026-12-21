@@ -10,8 +10,8 @@ import { getTaxonData } from "../components/biblio/topic_entity_tag/TaxonUtils";
 // const port = 11223;
 // const port = 49161;
 
-const sgdApiBaseUrl = process.env.REACT_APP_SGD_API_BASE_URL;
-const wbApiBaseUrl = process.env.REACT_APP_WB_API_BASE_URL;
+const sgdApiBaseUrl = import.meta.env.REACT_APP_SGD_API_BASE_URL;
+const wbApiBaseUrl = import.meta.env.REACT_APP_WB_API_BASE_URL;
 
 export const changeFieldReferenceJson = (e) => {
   console.log('action change field reference json ' + e.target.id + ' to ' + e.target.value);

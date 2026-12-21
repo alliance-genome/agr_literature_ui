@@ -1,7 +1,7 @@
 import { api } from '../api';
 import { fetchAdvancedFacetsVocab, SEARCH_SET_ADVANCED_FACETS_VOCAB } from './searchActions';
 
-jest.mock('../api', () => ({ api: { post: jest.fn(), get: jest.fn() } }));
+vi.mock('../api', () => ({ api: { post: vi.fn(), get: vi.fn() } }));
 
 const flush = async () => { for (let i = 0; i < 10; i++) { await Promise.resolve(); } };
 
@@ -23,7 +23,7 @@ const WB_SOURCE = {
 const sourceMethodsFor = async (mods) => {
   api.post.mockResolvedValue({ data: { aggregations: {} } });
   api.get.mockResolvedValue({ data: [GEO_SOURCE, WB_SOURCE] });
-  const dispatch = jest.fn();
+  const dispatch = vi.fn();
   const getState = () => ({ search: { searchFacetsValues: { 'mods_in_corpus.keyword': mods } } });
   fetchAdvancedFacetsVocab()(dispatch, getState);
   await flush();

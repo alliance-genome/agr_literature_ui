@@ -1,7 +1,7 @@
 import { api } from '../api';
 import { updateButtonCreate } from './createActions';
 
-jest.mock('../api', () => ({ api: { request: jest.fn(), get: jest.fn() } }));
+vi.mock('../api', () => ({ api: { request: vi.fn(), get: vi.fn() } }));
 
 // The create thunk fires checkModCurieThenCreate() without returning it, so drain the
 // microtask queue rather than awaiting the dispatch.
@@ -11,7 +11,7 @@ describe('updateButtonCreate', () => {
   beforeEach(() => {
     api.request.mockReset();
     api.get.mockReset();
-    jest.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
   });
   afterEach(() => { console.log.mockRestore(); });
 
@@ -22,7 +22,7 @@ describe('updateButtonCreate', () => {
       status: 201,
       data: { curie: 'AGRKB:101000001995035', title: 'placeholder title' },
     });
-    const dispatch = jest.fn();
+    const dispatch = vi.fn();
     updateButtonCreate(
       ['tok', 'reference/', { title: 'placeholder title' }, 'POST', 0, null, subField],
       'alliance', 'Alliance:new',

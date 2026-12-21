@@ -5,7 +5,7 @@ import {
   __clearCheckPatternsCache,
 } from './useCheckPatterns';
 
-jest.mock('../api', () => ({ api: { get: jest.fn() } }));
+vi.mock('../api', () => ({ api: { get: vi.fn() } }));
 
 const MAP = { ZFIN: '^ZFIN:\\d+$', Xenbase: '^Xenbase:XB-PERS-\\d+$' };
 
@@ -25,7 +25,7 @@ describe('deriveCheckPatterns', () => {
   });
 
   test('a Python-only pattern JS cannot compile is treated as no pattern (not thrown)', () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { regexFor } = deriveCheckPatterns({ FOO: '(?P<name>\\d+)' });
     expect(regexFor('FOO')).toBeNull();
     expect(warn).toHaveBeenCalled();

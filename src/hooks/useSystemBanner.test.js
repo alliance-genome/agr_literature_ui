@@ -49,7 +49,7 @@ describe('fetchBanner', () => {
     const okResponse = (text) => ({ ok: true, text: () => Promise.resolve(text) });
 
     test('returns parsed banner on a successful fetch', async () => {
-        const fetchImpl = jest.fn().mockResolvedValue(
+        const fetchImpl = vi.fn().mockResolvedValue(
             okResponse('{"message":"hello","severity":"info"}')
         );
         const out = await fetchBanner('/banner.json', fetchImpl);
@@ -57,24 +57,24 @@ describe('fetchBanner', () => {
     });
 
     test('cache-busts the request URL', async () => {
-        const fetchImpl = jest.fn().mockResolvedValue(okResponse('{"message":"x"}'));
+        const fetchImpl = vi.fn().mockResolvedValue(okResponse('{"message":"x"}'));
         await fetchBanner('/banner.json', fetchImpl);
         expect(fetchImpl).toHaveBeenCalledTimes(1);
         expect(fetchImpl.mock.calls[0][0]).toMatch(/^\/banner\.json\?/);
     });
 
     test('returns null on a non-ok response (404 when file absent)', async () => {
-        const fetchImpl = jest.fn().mockResolvedValue({ ok: false, status: 404 });
+        const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 404 });
         expect(await fetchBanner('/banner.json', fetchImpl)).toBeNull();
     });
 
     test('returns null on a network error', async () => {
-        const fetchImpl = jest.fn().mockRejectedValue(new Error('network'));
+        const fetchImpl = vi.fn().mockRejectedValue(new Error('network'));
         expect(await fetchBanner('/banner.json', fetchImpl)).toBeNull();
     });
 
     test('returns null when the URL is not configured', async () => {
-        const fetchImpl = jest.fn();
+        const fetchImpl = vi.fn();
         expect(await fetchBanner('', fetchImpl)).toBeNull();
         expect(fetchImpl).not.toHaveBeenCalled();
     });

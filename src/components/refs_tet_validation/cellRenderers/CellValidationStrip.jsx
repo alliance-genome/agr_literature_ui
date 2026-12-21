@@ -264,8 +264,7 @@ export default function CellValidationStrip({
                   <div className="tetv-curation-section mb-3">
                     <Form.Group className="mb-2">
                       <Form.Label>Curation status</Form.Label>
-                      <Form.Control
-                        as="select"
+                      <Form.Select
                         value={pending.curStatus}
                         onChange={(e) =>
                           setPending((s) => ({
@@ -281,13 +280,12 @@ export default function CellValidationStrip({
                             {o.name} ({o.curie})
                           </option>
                         ))}
-                      </Form.Control>
+                      </Form.Select>
                     </Form.Group>
 
                     <Form.Group className="mb-2">
                       <Form.Label>Curation tag (controlled)</Form.Label>
-                      <Form.Control
-                        as="select"
+                      <Form.Select
                         value={pending.curTag}
                         onChange={(e) =>
                           setPending((s) => ({
@@ -303,10 +301,10 @@ export default function CellValidationStrip({
                             {o.name} ({o.curie})
                           </option>
                         ))}
-                      </Form.Control>
+                      </Form.Select>
                     </Form.Group>
 
-                    <Form.Group>
+                    <Form.Group className="mb-3">
                       <Form.Label>Curation note (free text)</Form.Label>
                       <Form.Control
                         as="textarea"

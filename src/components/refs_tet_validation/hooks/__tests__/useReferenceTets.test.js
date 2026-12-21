@@ -1,15 +1,15 @@
 import { resolveOne, fetchTets, fetchTetsBatch } from '../useReferenceTets';
 import { api } from '../../../../api';
 
-jest.mock('../../../../api', () => ({
-  api: { get: jest.fn(), post: jest.fn() },
+vi.mock('../../../../api', () => ({
+  api: { get: vi.fn(), post: vi.fn() },
 }));
 
 beforeEach(() => {
   api.get.mockReset();
   api.post.mockReset();
   // Make backoff sleeps no-ops in tests so retries run back-to-back.
-  jest.spyOn(global, 'setTimeout').mockImplementation((fn) => {
+  vi.spyOn(global, 'setTimeout').mockImplementation((fn) => {
     fn();
     return 0;
   });
