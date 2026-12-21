@@ -976,7 +976,6 @@ const TopicEntityTable = () => {
             <div className="ag-theme-quartz" onCopy={handleGridCopy} style={{ height: 500 }}>
               <AgGridReact
                 ref={gridRef}
-                reactiveCustomComponents
                 rowModelType="infinite"
                 cacheBlockSize={500}
                 maxBlocksInCache={10}

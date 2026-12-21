@@ -1932,7 +1932,6 @@ export default function TetValidationGrid({
           animateRows={false}
           suppressRowClickSelection
           suppressColumnVirtualisation
-          reactiveCustomComponents
           enableCellTextSelection
           ensureDomOrder
           enableBrowserTooltips

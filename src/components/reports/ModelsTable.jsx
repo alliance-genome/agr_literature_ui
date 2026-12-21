@@ -494,7 +494,6 @@ const ModelsTable = ({ modSection }) => {
             <div className="ag-theme-quartz" onCopy={handleGridCopy} style={{ height: 600 }}>
               <AgGridReact
                 ref={gridRef}
-                reactiveCustomComponents
                 rowData={rows}
                 columnDefs={colDefs}
                 enableCellTextSelection={true}
