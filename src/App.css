@@ -67,6 +67,16 @@
   display: flex;
 }
 
+/* Keep Bootstrap 4's navbar spacing (SCRUM-7063). BS5 gives every navbar link
+   0.5rem side padding even without a navbar-expand-* class and drops the
+   navbar's 1rem side padding; with 14 links that made the bar ~190px wider
+   and pushed the Tester badge off a 1440px window. The mobile sidebar sets
+   its own link padding below. */
+.navbar-custom-expand {
+  --bs-navbar-padding-x: 1rem;
+  --bs-navbar-nav-link-padding-x: 0;
+}
+
 /* Close button row for mobile sidebar */
 .navbar-close-row {
   display: flex;

@@ -1615,6 +1615,10 @@ export default function TetValidationGrid({
           headerComponentParams: { help },
           colId,
           field: topicField,
+          // The field holds an object (the topic's tags); the cell renderers,
+          // comparator and filter handle it, so skip AG Grid's data-type
+          // inference, which wants a value formatter for objects (#48).
+          cellDataType: false,
           width,
           minWidth,
           maxWidth,
