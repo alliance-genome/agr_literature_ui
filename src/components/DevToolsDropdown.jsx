@@ -57,7 +57,9 @@ const DevToolsDropdown = () => {
                         id="tester-mod-dropdown"
                         style={{ cursor: 'pointer' }}
                     >
+                        {/* bg="": no bg-* class, whose !important would override the inline colours (SCRUM-7063) */}
                         <Badge
+                            bg=""
                             style={{
                                 fontSize: '0.85rem',
                                 padding: '5px 10px',
