@@ -469,6 +469,12 @@
   margin: 4px 4px 4px 4px;
   padding: 2px 2px 4px 2px;
 }
+/* Bootstrap 5 floats a .form-check radio into the check's left padding
+   (margin-left: -1.5em); the 2px padding above would push it onto the end of
+   the previous label, so keep room for it (SCRUM-7063) */
+.radio-form.form-check {
+  padding-left: calc(1.5em + 2px);
+}
 .radio-span {
   display: inline-block;
   margin: 4px 4px 4px 4px;
