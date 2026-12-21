@@ -538,11 +538,11 @@ const ColEditorSimple = ({fieldType, fieldName, value, colSize, updatedFlag, dis
 const ColEditorSelect = ({fieldType, fieldName, value, colSize, updatedFlag, disabled, placeholder, fieldKey, dispatchAction, enumType}) => {
   const dispatch = useDispatch();
   return (  <Col sm={colSize}>
-              <Form.Control as={fieldType} id={fieldKey} type="{fieldName}" value={value} className={`form-control ${updatedFlag}`} disabled={disabled} placeholder={placeholder} onChange={(e) => dispatch(dispatchAction(e))} >
+              <Form.Select id={fieldKey} type="{fieldName}" value={value} className={`${updatedFlag}`} disabled={disabled} placeholder={placeholder} onChange={(e) => dispatch(dispatchAction(e))} >
                 {enumType in enumDict && enumDict[enumType].map((optionValue, index) => (
                   <option key={`${fieldKey} ${optionValue}`}>{optionValue}</option>
                 ))}
-              </Form.Control>
+              </Form.Select>
             </Col>); }
 
 const ColEditorCheckbox = ({colSize, label, updatedFlag, disabled, fieldKey, checked, dispatchAction, title}) => {
@@ -728,7 +728,7 @@ const RowEditorModReferenceTypes = ({fieldIndex, fieldName, referenceJsonLive, r
           <Form.Group className="mb-3" as={Row} key={`${fieldName} ${index}`}>
             <Col className="Col-general form-label col-form-label" sm="2" >{fieldName}</Col>
             <Col sm={4}>
-              <Form.Select id={`${fieldName} ${index} mod_abbreviation`} value={valueLiveModAbbreviation} placeholder="mod_abbreviation" className={`form-control ${updatedFlagModAbbreviation}`} disabled={disabled} key={`${fieldName} ${index} mod_abbreviation`} onChange={(e) => {
+              <Form.Select id={`${fieldName} ${index} mod_abbreviation`} value={valueLiveModAbbreviation} placeholder="mod_abbreviation" className={`${updatedFlagModAbbreviation}`} disabled={disabled} key={`${fieldName} ${index} mod_abbreviation`} onChange={(e) => {
                 dispatch(changeFieldModReferenceReferenceJson(e));
                 dispatch(changeFieldModReferenceReferenceJson({target: {id: `${fieldName} ${index} reference_type`, value: ''}}));
               }}>
@@ -738,7 +738,7 @@ const RowEditorModReferenceTypes = ({fieldIndex, fieldName, referenceJsonLive, r
               </Form.Select>
             </Col>
             <Col sm={otherColSize}>
-              <Form.Select id={`${fieldName} ${index} reference_type`} type={fieldName} value={valueLiveReferenceType} className={`form-control ${updatedFlagReferenceType}`} disabled={disabled} placeholder="reference_type" onChange={(e) => dispatch(changeFieldModReferenceReferenceJson(e))} >
+              <Form.Select id={`${fieldName} ${index} reference_type`} type={fieldName} value={valueLiveReferenceType} className={`${updatedFlagReferenceType}`} disabled={disabled} placeholder="reference_type" onChange={(e) => dispatch(changeFieldModReferenceReferenceJson(e))} >
               {valueLiveModAbbreviation in modReferenceTypes ? modReferenceTypes[valueLiveModAbbreviation].map((optionValue, index) => (
                     <option key={`${fieldName} ${index} reference_type ${optionValue}`}>{optionValue}</option>
                 )) : null}
@@ -858,7 +858,7 @@ const RowEditorModAssociation = ({fieldIndex, fieldName, referenceJsonLive, refe
 	        </Col>
 	        {valueLiveMcaId === 'new' ? (
                   <Col sm="2">
-                    <Form.Select id={`${fieldName} ${index} mod_abbreviation`} type="{fieldName}" value={valueLiveMod} className={`form-control ${updatedFlagMod}`} disabled="" placeholder="mod_abbreviation" onChange={ (e) => { 
+                    <Form.Select id={`${fieldName} ${index} mod_abbreviation`} type="{fieldName}" value={valueLiveMod} className={`${updatedFlagMod}`} disabled="" placeholder="mod_abbreviation" onChange={ (e) => { 
                       dispatch(changeFieldModAssociationReferenceJson(e));
                       if (e.target.value !== accessLevel) {
                         dispatch(changeFieldModAssociationReferenceJson({target: {id: 'mod_corpus_associations ' + index + ' corpus', value: 'needs_review' }}));
@@ -882,7 +882,7 @@ const RowEditorModAssociation = ({fieldIndex, fieldName, referenceJsonLive, refe
 	          </Col>
                 )}
                 <Col sm={otherColSize}>
-                  <Form.Select id={`${fieldName} ${index} corpus`} type="{fieldName}" value={valueLiveCorpus} className={`form-control ${updatedFlagCorpus}`} disabled={(valueLiveMod !== accessLevel && valueLiveMod !== 'AGR') ? 'disable' : ''} placeholder="corpus" onChange={ (e) => {
+                  <Form.Select id={`${fieldName} ${index} corpus`} type="{fieldName}" value={valueLiveCorpus} className={`${updatedFlagCorpus}`} disabled={(valueLiveMod !== accessLevel && valueLiveMod !== 'AGR') ? 'disable' : ''} placeholder="corpus" onChange={ (e) => {
                     dispatch(changeFieldModAssociationReferenceJson(e));
                     if ( (e.target.value === 'inside_corpus') || (e.target.value === 'outside_corpus') ) {
                       dispatch(changeFieldModAssociationReferenceJson({target: {id: 'mod_corpus_associations ' + index + ' mod_corpus_sort_source', value: 'manual_creation' }})); }
@@ -1007,7 +1007,7 @@ const RowEditorCrossReferences = ({fieldIndex, fieldName, referenceJsonLive, ref
           <Form.Group className="mb-3" as={Row} key={`cross_references ${index}`}>
             <Col className="Col-general form-label col-form-label" sm="2" >cross_references </Col>
             <Col sm="2">
-              <Form.Select key={`colElement cross_references ${index} curiePrefix`} id={`cross_references ${index} curie prefix`} type="cross_references" value={valueLiveCuriePrefix} className={`form-control ${updatedFlagCuriePrefix}`} disabled={disabled} placeholder="curie" onChange={(e) => { dispatch(changeFieldCrossReferencesReferenceJson(e)); validateXref('reference', xrefPatterns, e.target.value, valueLiveCurieId) } } >
+              <Form.Select key={`colElement cross_references ${index} curiePrefix`} id={`cross_references ${index} curie prefix`} type="cross_references" value={valueLiveCuriePrefix} className={`${updatedFlagCuriePrefix}`} disabled={disabled} placeholder="curie" onChange={(e) => { dispatch(changeFieldCrossReferencesReferenceJson(e)); validateXref('reference', xrefPatterns, e.target.value, valueLiveCurieId) } } >
                 {'referenceXrefPrefix' in enumDict && enumDict['referenceXrefPrefix'].map((optionValue, index) => (
                   <option key={`cross_references ${index} curie prefix ${optionValue}`}>{optionValue}</option>
                 ))}
@@ -1095,7 +1095,7 @@ const RowEditorDatasets = ({fieldIndex, fieldName, referenceJsonLive, referenceJ
           <Form.Group className="mb-3" as={Row} key={`datasets ${index}`}>
             <Col className="Col-general form-label col-form-label" sm="2" >datasets </Col>
             <Col sm="2">
-              <Form.Select key={`colElement cross_references ${index} curiePrefix`} id={`cross_references ${index} curie prefix`} type="cross_references" value={valueLiveCuriePrefix} className={`form-control ${updatedFlagCuriePrefix}`} disabled={disabled} placeholder="curie" onChange={(e) => { dispatch(changeFieldCrossReferencesReferenceJson(e)); validateXref('reference', xrefPatterns, e.target.value, valueLiveCurieId) } } >
+              <Form.Select key={`colElement cross_references ${index} curiePrefix`} id={`cross_references ${index} curie prefix`} type="cross_references" value={valueLiveCuriePrefix} className={`${updatedFlagCuriePrefix}`} disabled={disabled} placeholder="curie" onChange={(e) => { dispatch(changeFieldCrossReferencesReferenceJson(e)); validateXref('reference', xrefPatterns, e.target.value, valueLiveCurieId) } } >
                 {'datasetXrefPrefix' in enumDict && enumDict['datasetXrefPrefix'].map((optionValue, optionIndex) => (
                   <option key={`datasets ${index} curie prefix ${optionValue}`}>{optionValue}</option>
                 ))}
@@ -1485,7 +1485,7 @@ const RowEditorRetractionStatus = ({fieldName, referenceJsonLive, referenceJsonD
           <Form.Select
             id={fieldName}
             value={valueLive || ''}
-            className={`form-control ${updatedFlag}`}
+            className={`${updatedFlag}`}
             onChange={handleSelectChange}
           >
             <option value=""></option>
