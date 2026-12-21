@@ -433,7 +433,7 @@ const PersonDisplay = ({ person: personProp }) => {
               {roles.length > 0 && (
                 <span style={{ marginLeft: 8 }}>
                   {roles.map((r, j) => (
-                    <Badge key={j} bg="info" style={{ marginRight: 4 }}>{r}</Badge>
+                    <Badge key={j} bg="info" text="dark" style={{ marginRight: 4 }}>{r}</Badge>
                   ))}
                 </span>
               )}
@@ -598,7 +598,7 @@ const PersonDisplay = ({ person: personProp }) => {
               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 <Badge bg={statusVariant} style={{ fontSize: '0.95em' }}>{status}</Badge>
                 {person.unsubscribe && (
-                  <Badge bg="warning" style={{ fontSize: '0.95em' }}>unsubscribed</Badge>
+                  <Badge bg="warning" text="dark" style={{ fontSize: '0.95em' }}>unsubscribed</Badge>
                 )}
               </div>
             </div>

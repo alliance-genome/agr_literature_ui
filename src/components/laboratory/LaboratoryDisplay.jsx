@@ -306,7 +306,7 @@ const LaboratoryDisplay = ({ laboratory: laboratoryProp }) => {
               {roles.length > 0 && (
                 <span style={{ marginLeft: 8 }}>
                   {roles.map((r, j) => (
-                    <Badge key={j} bg="info" style={{ marginRight: 4 }}>{r}</Badge>
+                    <Badge key={j} bg="info" text="dark" style={{ marginRight: 4 }}>{r}</Badge>
                   ))}
                 </span>
               )}

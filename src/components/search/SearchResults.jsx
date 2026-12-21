@@ -317,7 +317,7 @@ const SearchResultItem = ({ reference }) => {
       {largeScaleSummaries.map((summary, i) => {
         const count = summary.hasCount ? `${summary.count.toLocaleString()} ` : '';
         return (
-          <Badge key={i} bg="info" style={{ marginRight: '6px' }}
+          <Badge key={i} bg="info" text="dark" style={{ marginRight: '6px' }}
                  title="This paper's associations of this type exceed the display threshold; the full list is in the database and on the Biblio page.">
             {`${count}${pluralizeEntityName(summary.name)} (large-scale data)`}
           </Badge>

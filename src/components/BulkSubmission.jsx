@@ -385,7 +385,7 @@ const BulkSubmission = () => {
           
           <div className="table-responsive">
             <Table striped bordered hover size="sm">
-              <thead className="thead-light">
+              <thead className="table-light">
                 <tr>
                   <th>File Path</th>
 		  <th>File Mgmt</th>  
