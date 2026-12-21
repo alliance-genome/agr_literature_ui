@@ -27,9 +27,9 @@ export default function HeaderHelpIcon({ help, label }) {
       className="tetv-header-help-popover"
     >
       {label ? (
-        <Popover.Title as="h3">{label}</Popover.Title>
+        <Popover.Header as="h3">{label}</Popover.Header>
       ) : null}
-      <Popover.Content>{help}</Popover.Content>
+      <Popover.Body>{help}</Popover.Body>
     </Popover>
   );
 

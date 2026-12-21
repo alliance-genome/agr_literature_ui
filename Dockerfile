@@ -1,8 +1,8 @@
-FROM node:16.20.2 as build-stage
+FROM node:22-bookworm AS build-stage
 WORKDIR /usr/src/app
 ENV PATH /usr/src/app/node_modules/.bin:$PATH
 COPY . .
-RUN npm install --legacy-peer-deps
+RUN npm install
 # Which commit is being built, written to version.json by scripts/generate-version.js
 # (SCRUM-6878). GIT_SHA wins when passed; otherwise the script asks git, which is why .git
 # is no longer in .dockerignore. Only build/ reaches the final image, so .git does not.

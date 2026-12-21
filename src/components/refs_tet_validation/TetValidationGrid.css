@@ -15,7 +15,7 @@
   --ag-font-size: var(--tetv-font-size);
   --ag-foreground-color: var(--tetv-ink);
   --ag-border-color: var(--tetv-line);
-  --ag-row-border-color: #94a3b8;
+  --ag-row-border: 1px solid #94a3b8; /* was --ag-row-border-color before AG Grid 33 */
   --ag-header-column-resize-handle-color: #9fb3c6;
   --ag-selected-row-background-color: #e8f3f6;
   font-family: var(--tetv-font-family);

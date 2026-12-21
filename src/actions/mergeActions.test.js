@@ -1,7 +1,7 @@
 import { api } from '../api';
 import { mergeTransferData } from './mergeActions';
 
-jest.mock('../api', () => ({ api: { request: jest.fn() } }));
+vi.mock('../api', () => ({ api: { request: vi.fn() } }));
 
 // SCRUM-7076: the merge page's transfer requests each also update the references they touch;
 // sent in parallel, two of them can deadlock in the database and leave the merge half-done.
@@ -10,20 +10,20 @@ describe('mergeTransferData', () => {
   let consoleErrorSpy;
 
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     api.request.mockReset();
     pending = [];
     api.request.mockImplementation(({ url }) => new Promise((resolve, reject) => {
       pending.push({ url, resolve, reject });
     }));
-    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-    jest.spyOn(console, 'log').mockImplementation(() => {});
+    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
     consoleErrorSpy.mockRestore();
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   const settle = async () => { for (let i = 0; i < 5; i++) { await Promise.resolve(); } };
@@ -45,11 +45,11 @@ describe('mergeTransferData', () => {
       answer(pending[i], i);
     }
     await done;
-    jest.runAllTimers();
+    vi.runAllTimers();
   };
 
   test('sends the requests in order, each only after the previous one is answered', async () => {
-    const dispatch = jest.fn((action) => (typeof action === 'function' ? action(dispatch) : action));
+    const dispatch = vi.fn((action) => (typeof action === 'function' ? action(dispatch) : action));
     await answerAll(dispatch, (request) => request.resolve({ status: 200, data: {} }));
     expect(pending.map((request) => request.url))
       .toEqual(['/cross_reference/1', '/reference/referencefile/2', '/workflow_tag/merge/AGRKB:R1']);
@@ -64,7 +64,7 @@ describe('mergeTransferData', () => {
   });
 
   test('a failed request is reported and the rest are still sent', async () => {
-    const dispatch = jest.fn((action) => (typeof action === 'function' ? action(dispatch) : action));
+    const dispatch = vi.fn((action) => (typeof action === 'function' ? action(dispatch) : action));
     await answerAll(dispatch, (request, i) => {
       if (i === 0) {
         const error = new Error('Request failed with status code 500');
@@ -82,7 +82,7 @@ describe('mergeTransferData', () => {
   });
 
   test('the author phase starts only after the last transfer is answered', async () => {
-    const dispatch = jest.fn((action) => (typeof action === 'function' ? action(dispatch) : action));
+    const dispatch = vi.fn((action) => (typeof action === 'function' ? action(dispatch) : action));
     const plan = {
       deletes: [{ author_id: 'A2' }],
       parkOrdering: null,

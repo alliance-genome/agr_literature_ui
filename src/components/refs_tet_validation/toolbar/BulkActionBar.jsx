@@ -71,9 +71,8 @@ export default function BulkActionBar({
           >
             Topic:
           </Form.Label>
-          <Form.Control
+          <Form.Select
             id="tetv-bulk-topic-select"
-            as="select"
             size="sm"
             value={bulkTopicCurie || ''}
             onChange={(e) => setBulkTopicCurie(e.target.value || null)}
@@ -85,7 +84,7 @@ export default function BulkActionBar({
                 {t.name || t.curie}
               </option>
             ))}
-          </Form.Control>
+          </Form.Select>
         </span>
       )}
 

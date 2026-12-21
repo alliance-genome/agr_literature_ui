@@ -28,7 +28,7 @@ const INTIAL_STATE = {
 };
 
 const loggedReducer = (state = INTIAL_STATE, action) => {
-  const devOrStageOrProd = process.env.REACT_APP_DEV_OR_STAGE_OR_PROD;
+  const devOrStageOrProd = import.meta.env.REACT_APP_DEV_OR_STAGE_OR_PROD;
   switch (action.type) {
     case 'SET_TESTER_MOD':
       return { ...state, testerMod: action.payload }

@@ -1,7 +1,7 @@
 import { api } from '../api';
 import { deriveVocabulary, loadVocabulary, __clearVocabCache } from './useVocabulary';
 
-jest.mock('../api', () => ({ api: { get: jest.fn() } }));
+vi.mock('../api', () => ({ api: { get: vi.fn() } }));
 
 const TERMS = [
   { value: 1, label: 'Lab Member', is_obsolete: false },

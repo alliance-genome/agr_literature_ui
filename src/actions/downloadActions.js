@@ -4,7 +4,7 @@
 
 import { api } from "../api";
 
-const uiUrl = process.env.REACT_APP_UI_URL;
+const uiUrl = import.meta.env.REACT_APP_UI_URL;
 
 export const downloadActionButtonDownload = (accessToken, apiFilename, nightlyOrOndemand) => dispatch => {
   // accessToken parameter kept for backwards compatibility - auth handled by API client interceptor

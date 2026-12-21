@@ -1,9 +1,9 @@
 import { createStore, combineReducers } from 'redux';
 
-const mockFetchAuthSession = jest.fn();
-const mockAmplifySignOut = jest.fn();
+const mockFetchAuthSession = vi.fn();
+const mockAmplifySignOut = vi.fn();
 
-jest.mock('aws-amplify/auth', () => ({
+vi.mock('aws-amplify/auth', () => ({
     fetchAuthSession: (...args) => mockFetchAuthSession(...args),
     signOut: (...args) => mockAmplifySignOut(...args),
 }));
@@ -60,7 +60,7 @@ describe('agr_literature_ui silent token refresh and 401 recovery', () => {
 
         store.dispatch({
             type: 'ADD_PENDING_REQUEST',
-            payload: { resolve: jest.fn(), reject: jest.fn(), config: { url: '/save', _authUid: 'sub-a' } },
+            payload: { resolve: vi.fn(), reject: vi.fn(), config: { url: '/save', _authUid: 'sub-a' } },
         });
 
         // Same-subject refresh with Tester role preserves testerMod and pendingRequests
@@ -172,10 +172,10 @@ describe('agr_literature_ui silent token refresh and 401 recovery', () => {
         expect(res).toBeNull();
 
         // Also verify rejectPendingRequests settles queued promises on signOut
-        const queuedReject = jest.fn();
+        const queuedReject = vi.fn();
         store.dispatch({
             type: 'ADD_PENDING_REQUEST',
-            payload: { resolve: jest.fn(), reject: queuedReject, config: { url: '/x', _authUid: 'sub-b' } },
+            payload: { resolve: vi.fn(), reject: queuedReject, config: { url: '/x', _authUid: 'sub-b' } },
         });
         rejectPendingRequests(new Error('User signed out'));
         store.dispatch(signOut());

@@ -3,7 +3,7 @@
 // while developers can opt in by setting the env var (matches the existing
 // REACT_APP_* convention used elsewhere in the UI).
 /* eslint-disable no-console */
-const enabled = process.env.REACT_APP_DEBUG === 'true';
+const enabled = import.meta.env.REACT_APP_DEBUG === 'true';
 
 export const debug = {
   log: (...args) => {

@@ -3,7 +3,7 @@ import {
   executeCommitPlan, unlinkAuthorPerson, deleteAuthorRow,
 } from './authorPersonActions';
 
-jest.mock('../api', () => ({ api: { post: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
+vi.mock('../api', () => ({ api: { post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 
 const createPlan = (authorId = 41, over = {}) => ({
   authorId,
@@ -16,8 +16,8 @@ const createPlan = (authorId = 41, over = {}) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, 'error').mockImplementation(() => {});
+  vi.clearAllMocks();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => { console.error.mockRestore(); });
 

@@ -48,8 +48,7 @@ export default function DataContextSelect({ id, value, onChange, disabled }) {
   return (
     <Form.Group className="mb-3">
       <Form.Label htmlFor={id}>Data context</Form.Label>
-      <Form.Control
-        as="select"
+      <Form.Select
         id={id}
         value={value || ''}
         onChange={(e) => onChange(e.target.value)}
@@ -61,7 +60,7 @@ export default function DataContextSelect({ id, value, onChange, disabled }) {
             {o.name} ({o.curie})
           </option>
         ))}
-      </Form.Control>
+      </Form.Select>
     </Form.Group>
   );
 }

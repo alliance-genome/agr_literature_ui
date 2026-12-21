@@ -1,7 +1,7 @@
 import { api } from '../api';
 import { fetchDataContextData } from './biblioActions';
 
-jest.mock('../api', () => ({ api: { get: jest.fn() } }));
+vi.mock('../api', () => ({ api: { get: vi.fn() } }));
 
 // SCRUM-6815: the data context tree as of the 2026-10-30 ATP release.
 const t = (curie, name) => ({ curie, name });
@@ -45,7 +45,7 @@ describe('fetchDataContextData', () => {
   });
 
   test('falls back to the known list when the ontology call fails', async () => {
-    jest.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     api.get.mockReset();
     api.get.mockRejectedValue(new Error('down'));
     const curies = (await fetchDataContextData()).map((o) => o.curie);

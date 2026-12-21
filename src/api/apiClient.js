@@ -18,7 +18,7 @@ export const setStore = (storeInstance) => {
 export const isClearingSessionForReauth = () => clearingSessionForReauth;
 
 const apiClient = axios.create({
-    baseURL: process.env.REACT_APP_RESTAPI,
+    baseURL: import.meta.env.REACT_APP_RESTAPI,
     headers: {
         'Content-Type': 'application/json',
     },

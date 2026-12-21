@@ -8,8 +8,6 @@ import React, {
 import { createPortal } from 'react-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { AgGridReact } from 'ag-grid-react';
-import 'ag-grid-community/styles/ag-grid.css';
-import 'ag-grid-community/styles/ag-theme-quartz.css';
 import { Spinner } from 'react-bootstrap';
 
 import { useReferenceTets } from './hooks/useReferenceTets';
