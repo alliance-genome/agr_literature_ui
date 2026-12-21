@@ -5,7 +5,6 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { AgGridReact } from 'ag-grid-react';
 import { Spinner } from 'react-bootstrap';
@@ -682,20 +681,15 @@ export default function TetValidationGrid({
   }, [isFullscreen]);
 
 
-  // Sticky top horizontal scrollbar that mirrors AgGrid's horizontal scroll.
+  // Top horizontal scrollbar that mirrors AgGrid's horizontal scroll, so
+  // curators can scroll sideways without going to the bottom of the grid.
   // It only spans the scrollable center area — the pinned-left IDs/Title
   // columns are excluded via a left margin equal to their combined width.
-  // We DOM-move it into .ag-root just after .ag-header so it visually sits
-  // between the header and the body rows. Sticky offset is the header height.
+  // It is an ordinary child of .tetv-grid-stack, just above the grid.
   const [gridApi, setGridApi] = useState(null);
   const [scrollContentWidth, setScrollContentWidth] = useState(0);
   const [pinnedLeftWidth, setPinnedLeftWidth] = useState(0);
-  const [headerHeight, setHeaderHeight] = useState(0);
   const topScrollRef = useRef(null);
-  const wrapperRef = useRef(null);
-  // Portal container (a div we own, hosted inside AgGrid's .ag-root) that the
-  // custom top scrollbar renders into. See the reparent effect below.
-  const [scrollPortalEl, setScrollPortalEl] = useState(null);
   const innerStateSyncRef = useRef(false);
   const prevFilterModelRef = useRef({});
   const prevSortModelRef = useRef([]);
@@ -740,51 +734,19 @@ export default function TetValidationGrid({
     };
   }, [gridApi, updateScrollWidth]);
 
-  // Host the top scrollbar inside .ag-root right after .ag-header, and observe
-  // header size so the sticky offset always tracks it.
-  //
-  // We render the scrollbar through a React PORTAL into a container we own
-  // (inserted after the header) rather than rendering it as a child of
-  // .tetv-grid-stack and physically moving the DOM node with insertAdjacentElement.
-  // The old move relocated a React-managed sibling out of .tetv-grid-stack, so when
-  // the loading / "adjusting columns" overlays (also children of the stack) toggled
-  // on a query rerun, React's insertBefore used the now-relocated scrollbar as its
-  // reference sibling and threw the commit-phase "insertBefore: node not a child of
-  // this node" that blanked the grid. With a portal React never treats the scrollbar
-  // as a stack sibling, so overlay toggling can't desync (SCRUM-6228). The container
-  // uses display:contents so it establishes no box — the scrollbar's sticky context
-  // stays .ag-root exactly as before.
-  useEffect(() => {
-    if (!gridApi || !wrapperRef.current) return undefined;
-    let container = null;
-    let ro = null;
-    let raf = null;
-    const setup = () => {
-      const header = wrapperRef.current?.querySelector('.ag-header');
-      if (!header) {
-        // Header not painted yet — retry next frame (parity with the old effect,
-        // which left the scrollbar rendered until the move could happen).
-        raf = requestAnimationFrame(setup);
-        return;
-      }
-      container = document.createElement('div');
-      container.className = 'tetv-top-scroll-portal';
-      container.style.display = 'contents';
-      header.insertAdjacentElement('afterend', container);
-      setScrollPortalEl(container);
-      const update = () => setHeaderHeight(header.offsetHeight || 0);
-      update();
-      ro = new ResizeObserver(update);
-      ro.observe(header);
-    };
-    setup();
-    return () => {
-      if (raf) cancelAnimationFrame(raf);
-      if (ro) ro.disconnect();
-      setScrollPortalEl(null);
-      if (container) container.remove();
-    };
-  }, [gridApi]);
+  // AG Grid 33+ (here 37) has no .ag-root / .ag-center-cols-viewport any more:
+  // header, pinned and center columns all live in one .ag-grid-viewport, which
+  // is also the horizontal scroller. The top scrollbar therefore can't be
+  // portalled in next to the header (it ended up overlaying the first row and
+  // as wide as the content, so it never scrolled). It now sits above the grid
+  // as a plain child of .tetv-grid-stack. That is safe for React: the old
+  // SCRUM-6228 crash came from physically moving the node, which nothing does
+  // now. The column header stays visible because the grid has a fixed height
+  // (see .tetv-grid-stack in TetValidationGrid.css) and scrolls inside itself.
+  const findGridScroller = useCallback(() => {
+    const wrapper = topScrollRef.current?.closest('.tetv-grid-wrapper');
+    return wrapper?.querySelector('.ag-grid-viewport') || null;
+  }, []);
 
   // Force AgGrid to recompute per-row classes when the visible-topic set
   // changes. AgGrid caches row classes after first render, so toggling a
@@ -815,10 +777,15 @@ export default function TetValidationGrid({
     gridApi.autoSizeColumns?.(colIds, false);
     clampAutosizedColumns(gridApi, cols);
     requestAnimationFrame(() => {
-      const wrapper = topScrollRef.current?.closest('.tetv-grid-wrapper');
-      const viewport = wrapper?.querySelector('.ag-center-cols-viewport');
+      const viewport = findGridScroller();
       if (!viewport) return;
-      const visibleW = viewport.clientWidth;
+      // The grid scroller also holds the pinned-left columns; only the width
+      // to their right is available to the center columns.
+      const pinnedW = (gridApi.getDisplayedLeftColumns?.() || []).reduce(
+        (s, c) => s + (c.getActualWidth?.() || 0),
+        0
+      );
+      const visibleW = viewport.clientWidth - pinnedW;
       const totalW = cols.reduce(
         (s, c) => s + (c.getActualWidth?.() || 0),
         0
@@ -838,7 +805,7 @@ export default function TetValidationGrid({
       }));
       gridApi.setColumnWidths?.(widths, true);
     });
-  }, [gridApi]);
+  }, [gridApi, findGridScroller]);
 
   // Re-impose the curator's saved column order + widths. Returns false when
   // there is no saved arrangement (caller then autosizes).
@@ -1005,11 +972,6 @@ export default function TetValidationGrid({
   const lastSentToTopRef = useRef(null);
   const scrollSettleTimerRef = useRef(null);
 
-  const findCenterViewport = useCallback(() => {
-    const wrapper = topScrollRef.current?.closest('.tetv-grid-wrapper');
-    return wrapper?.querySelector('.ag-center-cols-viewport') || null;
-  }, []);
-
   // Debounced settle pass: after the user stops scrolling for SETTLE_MS,
   // force both viewports to the same snapped position. On the very first
   // scroll cycle AgGrid's internal scroll pipeline can race with our
@@ -1025,7 +987,7 @@ export default function TetValidationGrid({
     scrollSettleTimerRef.current = setTimeout(() => {
       scrollSettleTimerRef.current = null;
       const el = topScrollRef.current;
-      const centerViewport = findCenterViewport();
+      const centerViewport = findGridScroller();
       if (!el || !centerViewport) return;
       const max = Math.max(0, el.scrollWidth - el.clientWidth);
       const target = snapToEdge(el.scrollLeft, max);
@@ -1035,7 +997,7 @@ export default function TetValidationGrid({
         centerViewport.scrollLeft = target;
       }
     }, SETTLE_MS);
-  }, [findCenterViewport]);
+  }, [findGridScroller]);
 
   const onTopScroll = useCallback(() => {
     const el = topScrollRef.current;
@@ -1051,13 +1013,13 @@ export default function TetValidationGrid({
       return;
     }
     if (left !== el.scrollLeft) el.scrollLeft = left;
-    const centerViewport = findCenterViewport();
+    const centerViewport = findGridScroller();
     if (centerViewport) {
       lastSentToBodyRef.current = left;
       centerViewport.scrollLeft = left;
     }
     scheduleSettle();
-  }, [findCenterViewport, scheduleSettle]);
+  }, [findGridScroller, scheduleSettle]);
 
   const onBodyScroll = useCallback(
     (e) => {
@@ -1833,7 +1795,6 @@ export default function TetValidationGrid({
     // disabled). Marking the subtree non-translatable keeps those extensions
     // out of it. Ported from SCRUM-6229 (282675bc).
     <div
-      ref={wrapperRef}
       translate="no"
       className={`ag-theme-quartz tetv-grid-wrapper notranslate${
         isFullscreen ? ' tetv-fullscreen' : ''
@@ -1883,13 +1844,12 @@ export default function TetValidationGrid({
       />
       {/* The AgGridReact below stays mounted at all times. Conditionally
           rendering it (`loading ? spinner : grid`) tears the grid down on
-          every reload: with domLayout="autoHeight" that teardown triggers
-          React's "removeChild ... not a child of this node" crash (AgGrid
-          owns DOM nodes React's reconciler then can't find). The loading
-          state is an overlay veil on top of the live grid instead. Ported
-          from the SCRUM-6229 branch (7a957038). The top scrollbar is rendered
-          via a portal into .ag-root (see the reparent effect), so it is not a
-          sibling of these overlays and toggling them can't desync React. */}
+          every reload, and with the old domLayout="autoHeight" that teardown
+          triggered React's "removeChild ... not a child of this node" crash
+          (AgGrid owns DOM nodes React's reconciler then can't find). The
+          loading state is an overlay veil on top of the live grid instead.
+          Ported from the SCRUM-6229 branch (7a957038). The grid now has a
+          fixed height (see .tetv-grid-stack in TetValidationGrid.css). */}
       <div className="tetv-grid-stack">
         {loading && (
           <div
@@ -1901,20 +1861,17 @@ export default function TetValidationGrid({
             <span>Loading TET data…</span>
           </div>
         )}
-        {scrollPortalEl && createPortal(
+        <div
+          className="tetv-top-scroll"
+          ref={topScrollRef}
+          onScroll={onTopScroll}
+          style={{ marginLeft: pinnedLeftWidth }}
+        >
           <div
-            className="tetv-top-scroll"
-            ref={topScrollRef}
-            onScroll={onTopScroll}
-            style={{ marginLeft: pinnedLeftWidth, top: headerHeight }}
-          >
-            <div
-              className="tetv-top-scroll-inner"
-              style={{ width: scrollContentWidth }}
-            />
-          </div>,
-          scrollPortalEl
-        )}
+            className="tetv-top-scroll-inner"
+            style={{ width: scrollContentWidth }}
+          />
+        </div>
         {isResizing && (
           <div
             className="tetv-resize-overlay"
@@ -1925,80 +1882,81 @@ export default function TetValidationGrid({
             <span>Adjusting columns…</span>
           </div>
         )}
-        <AgGridReact
-          rowData={rowData}
-          columnDefs={columnDefs}
-          domLayout="autoHeight"
-          animateRows={false}
-          suppressRowClickSelection
-          suppressColumnVirtualisation
-          enableCellTextSelection
-          ensureDomOrder
-          enableBrowserTooltips
-          rowSelection="multiple"
-          getRowId={(p) => p.data?.curie || p.data?.input}
-          onSelectionChanged={(ev) => {
-            const next = new Set(
-              (ev.api.getSelectedRows?.() || [])
-                .map((r) => r?.curie)
-                .filter(Boolean)
-            );
-            setSelectedRefCuries(next);
-          }}
-          onGridReady={onGridReady}
-          // Keep the curator's drag order when columnDefs are rebuilt (toolbar
-          // toggles, topic visibility changes) instead of resetting to the
-          // definition order.
-          maintainColumnOrder
-          onColumnMoved={(e) => {
-            // Only completed, user-driven drags; AgGrid fires interim events
-            // while the column is still being dragged.
-            if (e.finished && e.source === 'uiColumnMoved') {
-              captureColumnState(e.api);
-            }
-          }}
-          onColumnResized={(e) => {
-            // Only user drag-resizes: autosizeColumns / api sources would
-            // otherwise freeze the automatic layout into a "user" arrangement.
-            if (e.finished && e.source === 'uiColumnResized') {
-              captureColumnState(e.api);
-            }
-          }}
-          onFirstDataRendered={() => {
-            // AgGrid signals first paint complete — run autosize on the
-            // next frame so we measure cells that are now in the DOM.
-            // With ~50 rows this is the only reliable signal that all
-            // cells have laid out; the row-count-scaled fallback in the
-            // useEffect above still runs as a safety net. We keep the
-            // resizing overlay on until autosize has flushed. A saved
-            // column arrangement is applied instead of autosize.
-            setIsResizing(true);
-            requestAnimationFrame(() => {
-              layoutColumns();
-              requestAnimationFrame(() => setIsResizing(false));
-            });
-          }}
-          onBodyScroll={onBodyScroll}
-          onFilterChanged={handleFilterChanged}
-          onSortChanged={handleSortChanged}
-          getRowClass={(p) => {
-            if (!p?.data) return '';
-            // Only consider topics currently visible. A validation on a
-            // hidden topic shouldn't paint the row, because the curator
-            // can't see the corresponding "validated …" status anywhere.
-            for (const t of topicColumns) {
-              if (hiddenTopicCuries.has(t.curie)) continue;
-              const tets = p.data[`__topic_${t.curie}`];
-              if (
-                professionalBiocuratorTopicTets(tets).length > 0 ||
-                curatorMixedPositiveTets(tets).length > 0
-              ) {
-                return 'tetv-row-validated';
+        <div className="tetv-grid-body">
+          <AgGridReact
+            rowData={rowData}
+            columnDefs={columnDefs}
+            animateRows={false}
+            suppressRowClickSelection
+            suppressColumnVirtualisation
+            enableCellTextSelection
+            ensureDomOrder
+            enableBrowserTooltips
+            rowSelection="multiple"
+            getRowId={(p) => p.data?.curie || p.data?.input}
+            onSelectionChanged={(ev) => {
+              const next = new Set(
+                (ev.api.getSelectedRows?.() || [])
+                  .map((r) => r?.curie)
+                  .filter(Boolean)
+              );
+              setSelectedRefCuries(next);
+            }}
+            onGridReady={onGridReady}
+            // Keep the curator's drag order when columnDefs are rebuilt (toolbar
+            // toggles, topic visibility changes) instead of resetting to the
+            // definition order.
+            maintainColumnOrder
+            onColumnMoved={(e) => {
+              // Only completed, user-driven drags; AgGrid fires interim events
+              // while the column is still being dragged.
+              if (e.finished && e.source === 'uiColumnMoved') {
+                captureColumnState(e.api);
               }
-            }
-            return '';
-          }}
-        />
+            }}
+            onColumnResized={(e) => {
+              // Only user drag-resizes: autosizeColumns / api sources would
+              // otherwise freeze the automatic layout into a "user" arrangement.
+              if (e.finished && e.source === 'uiColumnResized') {
+                captureColumnState(e.api);
+              }
+            }}
+            onFirstDataRendered={() => {
+              // AgGrid signals first paint complete — run autosize on the
+              // next frame so we measure cells that are now in the DOM.
+              // With ~50 rows this is the only reliable signal that all
+              // cells have laid out; the row-count-scaled fallback in the
+              // useEffect above still runs as a safety net. We keep the
+              // resizing overlay on until autosize has flushed. A saved
+              // column arrangement is applied instead of autosize.
+              setIsResizing(true);
+              requestAnimationFrame(() => {
+                layoutColumns();
+                requestAnimationFrame(() => setIsResizing(false));
+              });
+            }}
+            onBodyScroll={onBodyScroll}
+            onFilterChanged={handleFilterChanged}
+            onSortChanged={handleSortChanged}
+            getRowClass={(p) => {
+              if (!p?.data) return '';
+              // Only consider topics currently visible. A validation on a
+              // hidden topic shouldn't paint the row, because the curator
+              // can't see the corresponding "validated …" status anywhere.
+              for (const t of topicColumns) {
+                if (hiddenTopicCuries.has(t.curie)) continue;
+                const tets = p.data[`__topic_${t.curie}`];
+                if (
+                  professionalBiocuratorTopicTets(tets).length > 0 ||
+                  curatorMixedPositiveTets(tets).length > 0
+                ) {
+                  return 'tetv-row-validated';
+                }
+              }
+              return '';
+            }}
+          />
+        </div>
       </div>
       {bulkPending && (
         <BulkValidationModal
