@@ -671,14 +671,17 @@ const AdvancedTopicQueryBuilder = () => {
   // Corpus/MOD scope is a non-TET facet that still applies in advanced mode; show
   // it read-only so the preview reflects the full search without duplicating the
   // corpus facet's state here.
-  const corpusMods = useSelector((s) => {
-    const fv = s.search.searchFacetsValues || {};
+  // Select the stored facet values and merge outside the selector: a selector that
+  // builds a new array re-renders on every store change (SCRUM-7063).
+  const facetValues = useSelector((s) => s.search.searchFacetsValues);
+  const corpusMods = useMemo(() => {
+    const fv = facetValues || {};
     return Array.from(new Set([
       ...(fv['mods_in_corpus.keyword'] || []),
       ...(fv['mods_needs_review.keyword'] || []),
       ...(fv['mods_in_corpus_or_needs_review.keyword'] || []),
     ]));
-  });
+  }, [facetValues]);
   // Stable dependency key so the vocab refetch fires only when the MOD set changes.
   const corpusModsKey = corpusMods.slice().sort().join('|');
 

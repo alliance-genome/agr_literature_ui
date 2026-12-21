@@ -45,6 +45,9 @@ import xbIcon from '../../images/xb_icon.png';
 import zfinIcon from '../../images/zfin_icon.png';
 import {Slider} from "@mui/material";
 
+// A stable fallback, so useSelector does not see a new array on every call (SCRUM-7063).
+const EMPTY_ARRAY = [];
+
 const MOD_ICONS = {
   SGD: sgdIcon,
   MGI: mgiIcon,
@@ -802,7 +805,7 @@ const Facets = () => {
     const datePublished= useSelector(state => state.search.datePublished);
     const dateCreated = useSelector(state => state.search.dateCreated);
     const applyToSingleTag = useSelector(state => state.search.applyToSingleTag);
-    const seaValues = useSelector(state => state.search.searchFacetsValues['source_evidence_assertions'] || []);
+    const seaValues = useSelector(state => state.search.searchFacetsValues['source_evidence_assertions'] || EMPTY_ARRAY);
     const hasGroupSEA = seaValues.some(v => v === 'ECO:0006155' || v === 'ECO:0007669');
     const searchMode = useSelector(state => state.search.searchMode);
     const dispatch = useDispatch();

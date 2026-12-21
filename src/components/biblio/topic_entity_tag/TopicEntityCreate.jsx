@@ -34,6 +34,9 @@ import Spinner from "react-bootstrap/Spinner";
 import { debounce } from 'lodash';
 import Alert from "react-bootstrap/Alert";
 
+// A stable fallback, so useSelector does not see a new object on every call (SCRUM-7063).
+const EMPTY_OBJECT = {};
+
 // SCRUM-5697. data_context is a hierarchy under ATP:0000323, so the options come
 // from the ontology (fetchDataContextData) rather than a literal list here.
 // The root-level grouping "mentioned data" is not offered; everything under it
@@ -85,8 +88,8 @@ const TopicEntityCreate = () => {
   const [geneDescendants, setGeneDescendants] = useState([]);
   const [alleleDescendants, setAlleleDescendants] = useState([]);
 
-  const modToTaxon = useSelector((state) => state.biblio.modToTaxon || {});
-  const curieToNameTaxon = useSelector((state) => state.biblio.curieToNameTaxon || {});
+  const modToTaxon = useSelector((state) => state.biblio.modToTaxon || EMPTY_OBJECT);
+  const curieToNameTaxon = useSelector((state) => state.biblio.curieToNameTaxon || EMPTY_OBJECT);
   const isFetchingTaxonData = useSelector((state) => state.biblio.isFetchingTaxonData);
   const [tagExistingMessage, setTagExistingMessage] = useState("");
   const [existingTagResponses, setExistingTagResponses] = useState([]);

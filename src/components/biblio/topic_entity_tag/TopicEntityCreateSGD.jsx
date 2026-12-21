@@ -31,6 +31,9 @@ import Spinner from "react-bootstrap/Spinner";
 import { debounce } from "lodash";
 import Alert from "react-bootstrap/Alert";
 
+// A stable fallback, so useSelector does not see a new object on every call (SCRUM-7063).
+const EMPTY_OBJECT = {};
+
 const TopicEntityCreateSGD = () => {
   const dispatch = useDispatch();
   const editTag = useSelector((state) => state.biblio.editTag);
@@ -72,8 +75,8 @@ const TopicEntityCreateSGD = () => {
 
   const [topicEntitySourceId, setTopicEntitySourceId] = useState(undefined);
   const topicDescendants = useSelector((state) => state.biblio.topicDescendants);
-  const modToTaxon = useSelector((state) => state.biblio.modToTaxon || {});
-  const curieToNameTaxon = useSelector((state) => state.biblio.curieToNameTaxon || {});
+  const modToTaxon = useSelector((state) => state.biblio.modToTaxon || EMPTY_OBJECT);
+  const curieToNameTaxon = useSelector((state) => state.biblio.curieToNameTaxon || EMPTY_OBJECT);
   const isFetchingTaxonData = useSelector((state) => state.biblio.isFetchingTaxonData);
 
   const curieToNameEntityType = useMemo(

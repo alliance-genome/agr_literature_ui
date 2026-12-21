@@ -559,6 +559,8 @@ const BiblioWorkflow = () => {
       field: 'abstract_classification',
       flex: 1,
       cellRenderer: PreCurationStatusIcon,
+      // The value is a status object the renderer draws; no AG Grid type inference (SCRUM-7063).
+      cellDataType: false,
       cellStyle: { textAlign: 'center' },
       headerClass: 'wft-bold-header wft-header-bg',
     },
@@ -567,6 +569,8 @@ const BiblioWorkflow = () => {
       field: 'file_upload',
       flex: 1,
       cellRenderer: PreCurationStatusIcon,
+      // The value is a status object the renderer draws; no AG Grid type inference (SCRUM-7063).
+      cellDataType: false,
       cellStyle: { textAlign: 'center' },
       headerClass: 'wft-bold-header wft-header-bg',
     },
@@ -575,6 +579,8 @@ const BiblioWorkflow = () => {
       field: 'text_conversion',
       flex: 1,
       cellRenderer: PreCurationStatusIcon,
+      // The value is a status object the renderer draws; no AG Grid type inference (SCRUM-7063).
+      cellDataType: false,
       cellStyle: { textAlign: 'center' },
       headerClass: 'wft-bold-header wft-header-bg',
     },
@@ -583,6 +589,8 @@ const BiblioWorkflow = () => {
       field: 'email_extraction',
       flex: 1,
       cellRenderer: PreCurationStatusIcon,
+      // The value is a status object the renderer draws; no AG Grid type inference (SCRUM-7063).
+      cellDataType: false,
       cellStyle: { textAlign: 'center' },
       headerClass: 'wft-bold-header wft-header-bg',
     },
@@ -591,6 +599,8 @@ const BiblioWorkflow = () => {
       field: 'topic_classification',
       flex: 1,
       cellRenderer: PreCurationStatusIcon,
+      // The value is a status object the renderer draws; no AG Grid type inference (SCRUM-7063).
+      cellDataType: false,
       cellStyle: { textAlign: 'center' },
       headerClass: 'wft-bold-header wft-header-bg',
     },
@@ -599,6 +609,8 @@ const BiblioWorkflow = () => {
       field: 'entity_extraction',
       flex: 1,
       cellRenderer: PreCurationStatusIcon,
+      // The value is a status object the renderer draws; no AG Grid type inference (SCRUM-7063).
+      cellDataType: false,
       cellStyle: { textAlign: 'center' },
       headerClass: 'wft-bold-header wft-header-bg',
     },
@@ -607,6 +619,8 @@ const BiblioWorkflow = () => {
       field: 'community_curation',
       flex: 1,
       cellRenderer: PreCurationStatusIcon,
+      // The value is a status object the renderer draws; no AG Grid type inference (SCRUM-7063).
+      cellDataType: false,
       cellStyle: { textAlign: 'center' },
       headerClass: 'wft-bold-header wft-header-bg',
     },
@@ -615,6 +629,8 @@ const BiblioWorkflow = () => {
       field: 'curation_classification',
       flex: 1,
       cellRenderer: PreCurationStatusIcon,
+      // The value is a status object the renderer draws; no AG Grid type inference (SCRUM-7063).
+      cellDataType: false,
       cellStyle: { textAlign: 'center' },
       headerClass: 'wft-bold-header wft-header-bg',
     },

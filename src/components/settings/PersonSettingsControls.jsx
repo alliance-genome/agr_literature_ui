@@ -1,6 +1,6 @@
 // src/components/settings/PersonSettingsControls.js
 import React, { useCallback, useEffect, useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch, useSelector, useStore } from 'react-redux';
 import { Button } from 'react-bootstrap';
 import { FaGear } from 'react-icons/fa6';
 
@@ -43,17 +43,19 @@ const PersonSettingsControls = ({
   seedStateTransform,
 }) => {
   const dispatch = useDispatch();
-  const reduxState = useSelector((state) => state);
+  // The whole store is read only when a snapshot is taken (save, seed), not subscribed
+  // to: subscribing re-rendered this component on every store change (SCRUM-7063).
+  const store = useStore();
 
-  const accessToken = reduxState?.isLogged?.accessToken;
-  const email = reduxState?.isLogged?.email;
-  const cognitoMod = reduxState?.isLogged?.cognitoMod;
-  const testerMod = reduxState?.isLogged?.testerMod;
+  const accessToken = useSelector((state) => state.isLogged?.accessToken);
+  const email = useSelector((state) => state.isLogged?.email);
+  const cognitoMod = useSelector((state) => state.isLogged?.cognitoMod);
+  const testerMod = useSelector((state) => state.isLogged?.testerMod);
   // Observers cannot persist settings (the API rejects the POST), but they
   // still need the seeded DEFAULT state applied — for search that's the
   // MOD-scoped default query. Apply-without-persist below; controls hidden
   // (SCRUM-6431).
-  const cognitoObserver = reduxState?.isLogged?.cognitoObserver;
+  const cognitoObserver = useSelector((state) => state.isLogged?.cognitoObserver);
   const accessLevel =
     testerMod && testerMod !== 'No' ? testerMod : cognitoMod;
 
@@ -104,8 +106,8 @@ const PersonSettingsControls = ({
       console.error('PersonSettingsControls: buildSettingsState is not a function');
       return {};
     }
-    return buildSettingsState(reduxState);
-  }, [buildSettingsState, reduxState]);
+    return buildSettingsState(store.getState());
+  }, [buildSettingsState, store]);
 
   // When user picks a setting from dropdown -> apply it
   const handlePickSetting = useCallback(
@@ -187,7 +189,7 @@ const PersonSettingsControls = ({
 
     // If user already has an active state (e.g. coming back via browser Back),
     // do NOT apply preferences and do NOT run a search.
-    const s = reduxState?.search || {};
+    const s = store.getState()?.search || {};
     const hasActiveSearch =
       (s.searchQuery && String(s.searchQuery).trim() !== '') ||
       (s.authorFilter && String(s.authorFilter).trim() !== '') ||
@@ -214,7 +216,7 @@ const PersonSettingsControls = ({
           let statePayload = buildCurrentStatePayload();
 
           if (typeof seedStateTransform === 'function') {
-            statePayload = seedStateTransform(statePayload, { accessLevel, reduxState });
+            statePayload = seedStateTransform(statePayload, { accessLevel, reduxState: store.getState() });
           }
 
           // Observers: apply the default state WITHOUT persisting it — the

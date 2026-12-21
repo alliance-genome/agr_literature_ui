@@ -2,14 +2,21 @@ import Alert from "react-bootstrap/Alert";
 import ProgressBar from "react-bootstrap/ProgressBar";
 import { api } from "../api";
 import {useEffect, useState} from "react";
+import { useSelector } from "react-redux";
 
 
 export const DebeziumStatusAlert = () => {
     const [statusData, setStatusData] = useState(null);
     const [isDismissed, setIsDismissed] = useState(false);
     const [currentTime, setCurrentTime] = useState(Date.now());
+    // The endpoint needs a token. After a page reload the login is restored a moment
+    // after this mounts, so wait for it instead of logging a 401 (SCRUM-7063).
+    const isSignedIn = useSelector(state => state.isLogged.isSignedIn);
 
     useEffect(() => {
+        if (!isSignedIn) {
+            return undefined;
+        }
         const checkDebeziumStatus = async () => {
             try {
                 const response = await api.get('/check/debezium_status');
@@ -45,7 +52,7 @@ export const DebeziumStatusAlert = () => {
             clearInterval(intervalId);
             clearInterval(timeUpdateInterval);
         };
-    }, []);
+    }, [isSignedIn]);
 
     const handleDismiss = () => {
         setIsDismissed(true);
