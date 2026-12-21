@@ -77,6 +77,15 @@
   --bs-navbar-nav-link-padding-x: 0;
 }
 
+/* Bootstrap 5 draws checkboxes and radios itself with a very pale border
+   (#dee2e6, ~1.3:1 on white), so unticked ones almost vanish on the white and
+   light-blue rows. Bootstrap 4 used the browser's own controls. A mid-grey
+   border brings them back to a readable contrast; ticked ones keep Bootstrap's
+   blue (SCRUM-7063). */
+.form-check-input:not(:checked) {
+  border-color: #6c757d;
+}
+
 /* Close button row for mobile sidebar */
 .navbar-close-row {
   display: flex;
