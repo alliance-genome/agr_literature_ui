@@ -112,7 +112,8 @@ const Resources = () => {
     { headerName: 'Publisher', field: 'publisher' },
     { headerName: 'Pages', field: 'pages' },
     { headerName: 'Volumes', field: 'volumes', valueFormatter: arrayFormatter },
-    { headerName: 'Cross References', field: 'cross_references', cellRenderer: CrossReferencesCellRenderer },
+    // cross_references is an array of objects the renderer handles; skip AG Grid's type inference (#48)
+    { headerName: 'Cross References', field: 'cross_references', cellRenderer: CrossReferencesCellRenderer, cellDataType: false },
     { headerName: 'Editors', field: 'editors', valueFormatter: editorsFormatter },
     { headerName: 'Copyright License Id', field: 'copyright_license_id' },
     // copyright_license is a nested object; render its name rather than
