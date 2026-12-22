@@ -27,6 +27,25 @@ import {
 } from './quickTopicAssessment';
 import { defaultDataContext } from './dataContextDefaults';
 import { dragReorder } from './quickTopicRowDrag';
+import { migrateSelectionColumnState } from '../../../utils/gridSelectionColumn';
+
+// Row selection for the topic list (SCRUM-7179: AG Grid's row-selection API
+// replaces our own 'select' checkbox column). The header tick selects only the
+// rows left by the current filters, and clicking a row does not select it.
+const ROW_SELECTION = {
+  mode: 'multiRow',
+  checkboxes: true,
+  headerCheckbox: true,
+  selectAll: 'filtered',
+  enableClickSelection: false,
+};
+// AG Grid draws the checkbox column itself (id SELECTION_COLUMN_ID), locked to
+// the left; pin it beside the pinned row-drag column, as our old column was.
+const SELECTION_COLUMN_DEF = {
+  pinned: 'left',
+  width: 50,
+  resizable: false,
+};
 
 // Whole Paper topic is handled separately in the workflow editor; exclude it here.
 const WHOLE_PAPER_TOPIC = "ATP:0000002";
@@ -149,7 +168,9 @@ const QuickTopicAddition = () => {
   const applyGridLayout = useCallback((payload) => {
     const api = gridApiRef.current;
     if (!api || !payload) { return; }
-    const { columnState, filterModel } = payload;
+    const { filterModel } = payload;
+    // Layouts saved before SCRUM-7179 name our old 'select' checkbox column.
+    const columnState = migrateSelectionColumnState(payload.columnState, 'select');
     if (Array.isArray(columnState) && columnState.length > 0) {
       api.applyColumnState({ state: columnState, applyOrder: true });
     }
@@ -812,18 +833,6 @@ const QuickTopicAddition = () => {
     const cols = [
       {
         headerName: '',
-        colId: 'select',
-        checkboxSelection: true,
-        headerCheckboxSelection: true,
-        headerCheckboxSelectionFilteredOnly: true,
-        width: 50,
-        pinned: 'left',
-        sortable: false,
-        filter: false,
-        resizable: false,
-      },
-      {
-        headerName: '',
         colId: 'rowDrag',
         // Keep a dedicated gutter for row reordering. Dragging is unmanaged so
         // the handle stays available while filters are active; it is hidden
@@ -1115,9 +1124,8 @@ const QuickTopicAddition = () => {
             // onGridReady replaces it (PR #644 review).
             onGridPreDestroyed={() => { gridApiRef.current = null; }}
             rowHeight={44}
-            rowSelection="multiple"
-            showDisabledCheckboxes={true}
-            suppressRowClickSelection={true}
+            rowSelection={ROW_SELECTION}
+            selectionColumnDef={SELECTION_COLUMN_DEF}
             suppressRowDrag={sortActive}
             animateRows={true}
             getRowId={getRowId}

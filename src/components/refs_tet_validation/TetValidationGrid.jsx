@@ -52,7 +52,31 @@ import {
   INNER_COLUMN_TYPES,
 } from './helpers/innerColumnUtils';
 import { debug } from './helpers/debug';
+import { migrateSelectionColumnState } from '../../utils/gridSelectionColumn';
 import './TetValidationGrid.css';
+
+// Bulk-action selection (SCRUM-7179: AG Grid's row-selection API replaces our
+// own checkbox column). The header tick selects only the rows left by the
+// current filters (IDs prefix, Title, ...), as curators expect; a click on a
+// row does not select it, so cells stay clickable.
+const ROW_SELECTION = {
+  mode: 'multiRow',
+  checkboxes: true,
+  headerCheckbox: true,
+  selectAll: 'filtered',
+  enableClickSelection: false,
+};
+// AG Grid draws the checkbox column itself (id SELECTION_COLUMN_ID); keep it
+// pinned left, narrow and with our classes, as our old '__select' column was.
+const SELECTION_COLUMN_DEF = {
+  pinned: 'left',
+  width: 44,
+  minWidth: 40,
+  maxWidth: 56,
+  resizable: false,
+  cellClass: 'tetv-select-cell',
+  headerClass: 'tetv-select-header',
+};
 
 // Per-cell filter flags for a topic that is a column but carries no tags on a
 // given (server-aggregated) reference — the server omits such topics from its
@@ -820,7 +844,8 @@ export default function TetValidationGrid({
   // the columns the saved layout doesn't know about so they don't sit at raw
   // colDef widths.
   const applySavedColumnState = useCallback(() => {
-    const saved = columnStateRef.current;
+    // Layouts saved before SCRUM-7179 name our old '__select' checkbox column.
+    const saved = migrateSelectionColumnState(columnStateRef.current, '__select');
     if (!gridApi || !Array.isArray(saved) || saved.length === 0) {
       return false;
     }
@@ -1514,27 +1539,6 @@ export default function TetValidationGrid({
   );
 
   const columnDefs = useMemo(() => {
-    // Leading checkbox column — pinned left, narrow, drives bulk-action
-    // selection. headerCheckboxSelectionFilteredOnly means the header tick
-    // only selects rows that survive the current filters (IDs prefix,
-    // Title, etc.), which is what curators expect.
-    const selectCol = {
-      headerName: '',
-      colId: '__select',
-      pinned: 'left',
-      width: 44,
-      minWidth: 40,
-      maxWidth: 56,
-      sortable: false,
-      filter: false,
-      resizable: false,
-      checkboxSelection: true,
-      headerCheckboxSelection: true,
-      headerCheckboxSelectionFilteredOnly: true,
-      cellClass: 'tetv-select-cell',
-      headerClass: 'tetv-select-header',
-      suppressMovable: true,
-    };
     const idsCol = {
       headerName: 'IDs',
       headerComponent: HeaderWithHelp,
@@ -1776,7 +1780,7 @@ export default function TetValidationGrid({
         };
       });
 
-    return [selectCol, idsCol, titleCol, ...topicGroups];
+    return [idsCol, titleCol, ...topicGroups];
   }, [
     visibleTopicColumns,
     displayOptions,
@@ -1891,12 +1895,12 @@ export default function TetValidationGrid({
             rowData={rowData}
             columnDefs={columnDefs}
             animateRows={false}
-            suppressRowClickSelection
             suppressColumnVirtualisation
             enableCellTextSelection
             ensureDomOrder
             enableBrowserTooltips
-            rowSelection="multiple"
+            rowSelection={ROW_SELECTION}
+            selectionColumnDef={SELECTION_COLUMN_DEF}
             getRowId={(p) => p.data?.curie || p.data?.input}
             onSelectionChanged={(ev) => {
               const next = new Set(

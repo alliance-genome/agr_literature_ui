@@ -1,4 +1,4 @@
-import { useGridFilter } from 'ag-grid-react';
+import { useGridFilterDisplay } from 'ag-grid-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import Select from 'react-select';
 
@@ -7,28 +7,40 @@ import Select from 'react-select';
 // name labels, for grids whose filtering happens server-side). The filter
 // model is always the array of selected item VALUES. `valueField` names the
 // row field the values match (defaults to `label` for the legacy string mode).
-const MultiFilter = ({ model: rawModel, onModelChange, items, label, valueField }) => {
+//
+// Filter handlers (SCRUM-7180): the grid filters with the column's
+// `filter.doesFilterPass`, from the APPLIED model, so this component only
+// shows and edits the selection. It keeps the unapplied choice in local state
+// and applies it with its own Apply button, as before.
+
+/** Whether a row passes: its `field` value is one of the selected values. */
+export const multiFilterPasses = (model, data, field) => {
+    if (!Array.isArray(model)) return true;
+    return model.includes(data?.[field]);
+};
+
+/** Column `filter` definition for a MultiFilter-style component. `fieldFor`
+ *  gives the row field to match from the column's filterParams. With the
+ *  infinite row model the server filters and doesFilterPass never runs. */
+export const makeMultiFilter = (component, fieldFor) => ({
+    component,
+    doesFilterPass: ({ model, data, handlerParams }) =>
+        multiFilterPasses(model, data, fieldFor(handlerParams?.filterParams || {})),
+});
+
+export const MultiFilterDisplay = ({ model: rawModel, onModelChange, items, label }) => {
     const model = Array.isArray(rawModel) ? rawModel : null;
     const [closeFilter, setCloseFilter] = useState();
     const [unappliedModel, setUnappliedModel] = useState(model);
     const options = (items || []).map((item) =>
         item && typeof item === 'object' ? item : { value: item, label: item }
     );
-    const doesFilterPass = useCallback((params) => {
-        // doesFilterPass only gets called if the filter is active; with the
-        // infinite row model the server has already filtered and this never runs.
-        return model ? model.includes(params.data[valueField || label]) : true;
-    }, [model, label, valueField]);
-
     const afterGuiAttached = useCallback(({ hidePopup }) => {
         setCloseFilter(() => hidePopup);
     }, []);
 
-    // register filter handlers with the grid
-    useGridFilter({
-        doesFilterPass,
-        afterGuiAttached,
-    });
+    // Only the popup's hidePopup is needed from the grid.
+    useGridFilterDisplay({ afterGuiAttached });
 
     useEffect(() => {
         setUnappliedModel(model);
@@ -92,7 +104,7 @@ const MultiFilter = ({ model: rawModel, onModelChange, items, label, valueField 
                                 id={option.value}
                                 value={option.value ? option.value : 'None'}
                                 onChange={onItemsChangeCheckbox}
-                                checked={unappliedModel && unappliedModel.includes(option.value)}
+                                checked={Boolean(unappliedModel?.includes(option.value))}
                             />
                             <label htmlFor={option.value}> {displayLabel}</label>
                         </div>
@@ -117,5 +129,8 @@ const MultiFilter = ({ model: rawModel, onModelChange, items, label, valueField 
         </div>
     );
 };
+
+// Used directly with filterParams { label, valueField } (e.g. Data Novelty).
+const MultiFilter = makeMultiFilter(MultiFilterDisplay, (fp) => fp.valueField || fp.label);
 
 export default MultiFilter;
