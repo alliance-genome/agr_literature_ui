@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useGridFilter } from 'ag-grid-react';
+import { useGridFilterDisplay } from 'ag-grid-react';
 
 /** Set of curie prefixes (uppercase) found on a row: the canonical AGRKB
  *  curie plus every cross-reference. */
@@ -19,13 +19,21 @@ export function rowPrefixes(data) {
   return out;
 }
 
+/** Whether a row passes: a null model is no filter; otherwise the row needs
+ *  one of the selected prefixes (an empty list passes nothing). */
+export function idPrefixPasses(model, data) {
+  if (!Array.isArray(model)) return true;
+  const prefixes = rowPrefixes(data);
+  return model.some((p) => prefixes.has(p));
+}
+
 /** AgGrid filter that keeps rows whose curie/xref set intersects the
  *  user-selected prefix list. UX:
  *   - Default state (model === null): all checkboxes checked, filter inactive.
  *   - Uncheck a prefix → only rows with the remaining prefixes are shown.
  *   - "None" button → empty model → no rows shown.
  *   - "All"  button → null model  → filter cleared.  */
-const IdPrefixFilter = ({
+export const IdPrefixFilterDisplay = ({
   model: rawModel,
   onModelChange,
   availablePrefixes = [],
@@ -41,20 +49,11 @@ const IdPrefixFilter = ({
     return new Set(unappliedModel);
   }, [unappliedModel, availablePrefixes]);
 
-  const doesFilterPass = useCallback(
-    (params) => {
-      if (model === null) return true;
-      const prefixes = rowPrefixes(params.data);
-      return model.some((p) => prefixes.has(p));
-    },
-    [model]
-  );
-
   const afterGuiAttached = useCallback(
     ({ hidePopup }) => setCloseFilter(() => hidePopup),
     []
   );
-  useGridFilter({ doesFilterPass, afterGuiAttached });
+  useGridFilterDisplay({ afterGuiAttached });
 
   useEffect(() => setUnappliedModel(model), [model]);
 
@@ -113,6 +112,13 @@ const IdPrefixFilter = ({
       <button onClick={apply}>Apply</button>
     </div>
   );
+};
+
+// Filter handlers (SCRUM-7180): the grid filters with doesFilterPass from the
+// applied model; the component only shows and edits the selection.
+const IdPrefixFilter = {
+  component: IdPrefixFilterDisplay,
+  doesFilterPass: ({ model, data }) => idPrefixPasses(model, data),
 };
 
 export default IdPrefixFilter;

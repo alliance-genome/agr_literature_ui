@@ -4,7 +4,7 @@ import { AllCommunityModule, ModuleRegistry, provideGlobalGridOptions } from 'ag
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
-// Our custom filters (MultiFilter, IdPrefixFilter, InnerValueFilter) are written for the
-// filter API AG Grid now calls legacy; say so explicitly until they move to filter
-// handlers, rather than have a future default change them (AG Grid warning #343).
-provideGlobalGridOptions({ enableFilterHandlers: false });
+// Filter handlers (SCRUM-7180): our custom filters (MultiFilter and its wrappers,
+// IdPrefixFilter, InnerValueFilter) are `{ component, doesFilterPass }` objects. AG Grid 37
+// still defaults to the legacy filter mode, which they no longer support, so turn it on.
+provideGlobalGridOptions({ enableFilterHandlers: true });
