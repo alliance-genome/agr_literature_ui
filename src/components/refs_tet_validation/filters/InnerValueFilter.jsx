@@ -1,8 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useGridFilter } from 'ag-grid-react';
+import { useGridFilterDisplay } from 'ag-grid-react';
 import { innerColumnPassesFilter } from '../helpers/innerColumnUtils';
 
-const InnerValueFilter = ({
+/** Whether a row passes, from the applied model and the column's filterParams.
+ *  The topic's tags are read from the row by the column's field. */
+export function innerValuePasses(model, data, field, filterParams, fallbackValue) {
+  const cellValue = field && data ? data[field] : fallbackValue;
+  return innerColumnPassesFilter(
+    filterParams?.innerFieldType,
+    cellValue,
+    model,
+    filterParams?.sourceFilterModel
+  );
+}
+
+export const InnerValueFilterDisplay = ({
   model: rawModel,
   onModelChange,
   availableValues = [],
@@ -11,14 +23,10 @@ const InnerValueFilter = ({
   // the persisted filter model) stay the raw values.
   valueLabels,
   innerFieldType,
-  sourceFilterModel,
-  colDef,
-  column,
 }) => {
   const model = Array.isArray(rawModel) ? rawModel : null;
   const [closeFilter, setCloseFilter] = useState();
   const [unappliedModel, setUnappliedModel] = useState(model);
-  const field = colDef?.field || column?.getColDef?.()?.field;
 
   const optionValues = useMemo(() => {
     const merged = [
@@ -33,27 +41,11 @@ const InnerValueFilter = ({
     return new Set(unappliedModel);
   }, [optionValues, unappliedModel]);
 
-  const doesFilterPass = useCallback(
-    (params) => {
-      const cellValue =
-        field && params.data
-          ? params.data[field]
-          : params.value;
-      return innerColumnPassesFilter(
-        innerFieldType,
-        cellValue,
-        model,
-        sourceFilterModel
-      );
-    },
-    [field, innerFieldType, model, sourceFilterModel]
-  );
-
   const afterGuiAttached = useCallback(
     ({ hidePopup }) => setCloseFilter(() => hidePopup),
     []
   );
-  useGridFilter({ doesFilterPass, afterGuiAttached });
+  useGridFilterDisplay({ afterGuiAttached });
 
   useEffect(() => setUnappliedModel(model), [model]);
 
@@ -112,6 +104,20 @@ const InnerValueFilter = ({
       <button onClick={apply}>Apply</button>
     </div>
   );
+};
+
+// Filter handlers (SCRUM-7180): the grid filters with doesFilterPass from the
+// applied model; the component only shows and edits the selection.
+const InnerValueFilter = {
+  component: InnerValueFilterDisplay,
+  doesFilterPass: ({ model, data, node, handlerParams }) =>
+    innerValuePasses(
+      model,
+      data,
+      handlerParams?.colDef?.field,
+      handlerParams?.filterParams,
+      node ? handlerParams?.getValue?.(node) : undefined
+    ),
 };
 
 export default InnerValueFilter;

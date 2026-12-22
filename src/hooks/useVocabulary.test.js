@@ -1,7 +1,7 @@
 import { api } from '../api';
 import { deriveVocabulary, loadVocabulary, __clearVocabCache } from './useVocabulary';
 
-jest.mock('../api', () => ({ api: { get: jest.fn() } }));
+vi.mock('../api', () => ({ api: { get: vi.fn() } }));
 
 const TERMS = [
   { value: 1, label: 'Lab Member', is_obsolete: false },
@@ -47,5 +47,14 @@ describe('loadVocabulary', () => {
     const second = await loadVocabulary('lab_position');
     expect(second).toEqual(TERMS);
     expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  test('with synonyms asks for them and caches that list apart', async () => {
+    await loadVocabulary('country');
+    await loadVocabulary('country', true);
+    await loadVocabulary('country', true);
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(api.get).toHaveBeenCalledWith('/vocabulary/country');
+    expect(api.get).toHaveBeenCalledWith('/vocabulary/country?include_synonyms=true');
   });
 });

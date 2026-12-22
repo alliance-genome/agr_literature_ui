@@ -2,17 +2,17 @@ import { api } from '../api';
 import { updateBiblioAuthors, mergeAuthors } from './authorOrderActions';
 import { mergeAuthorPlanCallCount } from '../utils/authorOrdering';
 
-jest.mock('../api', () => ({ api: { request: jest.fn() } }));
+vi.mock('../api', () => ({ api: { request: vi.fn() } }));
 
 // the thunks defer their dispatches by 500ms to match the existing update actions
 const flush = async () => {
   await Promise.resolve();
-  jest.runAllTimers();
+  vi.runAllTimers();
   await Promise.resolve();
 };
 
 const runThunk = async (thunk) => {
-  const dispatch = jest.fn();
+  const dispatch = vi.fn();
   const promise = thunk(dispatch);
   // let every awaited phase settle, draining the 500ms timers between them
   for (let i = 0; i < 12; i++) { await flush(); }
@@ -28,16 +28,16 @@ describe('updateBiblioAuthors', () => {
   let consoleErrorSpy;
 
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     api.request.mockReset();
     api.request.mockResolvedValue({ status: 200, data: {} });
     // the thunk logs failures on purpose; keep the expected noise out of the test output
-    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
     consoleErrorSpy.mockRestore();
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   test('never sends author_order on a PATCH', async () => {
@@ -166,16 +166,16 @@ describe('mergeAuthors', () => {
   let consoleErrorSpy;
 
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     api.request.mockReset();
     api.request.mockResolvedValue({ status: 200, data: {} });
     // the thunk logs failures on purpose; keep the expected noise out of the test output
-    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
     consoleErrorSpy.mockRestore();
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   const plan = {
@@ -385,11 +385,11 @@ describe('mergeAuthors', () => {
 
 describe('errorMessage shapes reaching the update alert', () => {
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     api.request.mockReset();
-    jest.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
   });
-  afterEach(() => { jest.useRealTimers(); console.error.mockRestore(); });
+  afterEach(() => { vi.useRealTimers(); console.error.mockRestore(); });
 
   const planWithOnePatch = {
     deletes: [],
@@ -442,7 +442,7 @@ describe('mergeAuthors sends one request at a time', () => {
   let pending;
 
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     api.request.mockReset();
     pending = [];
     api.request.mockImplementation(() => new Promise((resolve) => {
@@ -451,7 +451,7 @@ describe('mergeAuthors sends one request at a time', () => {
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   const settle = async () => { for (let i = 0; i < 5; i++) { await Promise.resolve(); } };
@@ -472,7 +472,7 @@ describe('mergeAuthors sends one request at a time', () => {
       ],
       needsFlatten: true,
     };
-    const done = mergeAuthors('AGRKB:R1', plan)(jest.fn());
+    const done = mergeAuthors('AGRKB:R1', plan)(vi.fn());
     const expected = [
       'DELETE /author/A2',
       'DELETE /author/B2',

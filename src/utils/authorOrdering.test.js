@@ -44,7 +44,7 @@ describe('normalizeOrcid', () => {
   });
 
   test('rejects a non-string instead of stringifying it into garbage', () => {
-    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     // String({...}) would yield 'ORCID:[OBJECT OBJECT]', which the API's prefix-only
     // validator accepts -- bad data reaching the database quietly
     expect(normalizeOrcid({ curie: 'ORCID:0000-0001' })).toBeNull();
@@ -84,7 +84,7 @@ describe('buildAuthorSavePlan', () => {
   });
 
   test('omits an orcid that is not a string rather than sending ORCID:[OBJECT OBJECT]', () => {
-    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const authors = [{
       author_id: 1, author_order: 1, orcid: { curie: 'ORCID:0000-0003' }, needsChange: true,
     }];

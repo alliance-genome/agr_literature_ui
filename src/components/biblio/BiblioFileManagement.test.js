@@ -182,6 +182,25 @@ describe('Office supplements (SCRUM-6589)', () => {
   });
 });
 
+describe('Text supplements (SCRUM-7074)', () => {
+  test('a csv, tsv and txt row each show their own conversion, apart from a same-named PDF', () => {
+    const pdfRow = makeFile('table_s2', 'supplement', 'pdf');
+    const csvRow = makeFile('table_s2', 'supplement', 'csv');
+    const tsvRow = makeFile('table_s2', 'supplement', 'TSV');
+    const txtRow = makeFile('table_s2', 'supplement', 'txt');
+    const pdfMd = makeFile('table_s2_merged', 'converted_merged_supplement');
+    const csvMd = makeFile('table_s2_csv', 'converted_merged_supplement');
+    const tsvMd = makeFile('table_s2_tsv', 'converted_merged_supplement');
+    const txtMd = makeFile('table_s2_txt', 'converted_merged_supplement');
+    const map = getConvertedFilesMap([pdfRow, csvRow, tsvRow, txtRow, pdfMd, csvMd, tsvMd, txtMd]);
+    expect(map.table_s2.office).toEqual({ csv: csvMd, tsv: tsvMd, txt: txtMd });
+    expect(getConvertedFileEntries(csvRow, map)).toEqual([{ file: csvMd, label: 'merged' }]);
+    expect(getConvertedFileEntries(tsvRow, map)).toEqual([{ file: tsvMd, label: 'merged' }]);
+    expect(getConvertedFileEntries(txtRow, map)).toEqual([{ file: txtMd, label: 'merged' }]);
+    expect(getConvertedFileEntries(pdfRow, map)).toEqual([{ file: pdfMd, label: 'merged' }]);
+  });
+});
+
 describe('user_submitted files (SCRUM-6817)', () => {
   test('the supplement upload pulldown offers supplement and user_submitted', () => {
     expect(SUPPLEMENT_UPLOAD_FILE_CLASSES).toEqual(['supplement', 'user_submitted']);

@@ -5,6 +5,8 @@
 // objects, validating a draft against what POST /person/ will actually accept,
 // and turning a draft into its payloads.
 
+import { foldName, matchCountry } from './countryTerm';
+
 // Possible people for each author come from POST /person/candidates_for_authors,
 // which does the matching server-side (SCRUM-6571). The panel asks for a reference's
 // unlinked authors in chunks, a few chunks at a time, so a long author list fills in
@@ -124,7 +126,8 @@ export const nameFrequencyLine = (author, nameFrequency) => {
 
 /**
  * The staged institution objects for a reference: one per distinct affiliation
- * string across every author, numbered from 1.
+ * across every author, numbered from 1. A string of several affiliations joined with
+ * ";" counts as each of them (see affiliationParts).
  *
  * These are page scratch, never database rows. An author's draft refers to one by
  * its number for its current institution and another for an old one, exactly as
@@ -132,10 +135,10 @@ export const nameFrequencyLine = (author, nameFrequency) => {
  * heavily across a paper's authors, so parsing a place once and referencing it
  * from a dozen authors is the whole point.
  *
- * `institution` keeps the whole raw line, and parseAffiliation additionally fills
- * whatever address fields it can read off it. The parse only adds -- nothing it
- * fails to place is dropped, so a curator who disagrees with it edits rather than
- * retypes.
+ * `institution` starts as the whole raw line, and parseAffiliation fills whatever
+ * address fields it can read off it. Once the country is known, stagedCountryPatch
+ * shortens `institution` to "Name; City State, Country" when it can tell which part
+ * is the name; otherwise the whole line stays for the curator to shorten.
  */
 // Countries as they actually appear at the end of affiliation strings in this corpus,
 // including the abbreviations. Deliberately a list rather than a pattern: "USA" and
@@ -150,7 +153,22 @@ const COUNTRIES = new Set([
   'israel', 'india', 'south korea', 'korea', 'republic of korea', 'taiwan', 'singapore',
   'brazil', 'mexico', 'argentina', 'chile', 'russia', 'poland', 'czech republic',
   'hungary', 'greece', 'turkey', 'south africa', 'egypt', 'thailand',
+  'algeria', 'bangladesh', 'belarus', 'bulgaria', 'cameroon', 'colombia', 'costa rica',
+  'croatia', 'cuba', 'cyprus', 'czechia', 'ecuador', 'estonia', 'ethiopia', 'ghana',
+  'hong kong', 'indonesia', 'iran', 'iraq', 'jordan', 'kenya', 'kuwait', 'latvia', 'lebanon',
+  'lithuania', 'luxembourg', 'malaysia', 'malta', 'morocco', 'nepal', 'nigeria', 'oman',
+  'pakistan', 'panama', 'peru', 'philippines', 'qatar', 'romania', 'rwanda', 'saudi arabia',
+  'senegal', 'serbia', 'slovakia', 'slovenia', 'sri lanka', 'sudan', 'syria', 'tanzania',
+  'tunisia', 'türkiye', 'uganda', 'ukraine', 'united arab emirates', 'uruguay', 'venezuela',
+  'vietnam', 'viet nam', 'zambia', 'zimbabwe',
 ]);
+// "PR China", "P. R. China", "People's Republic of China".
+const PR_CHINA = /^(the\s+)?(p\.?\s*r\.?|people[’']?s republic of)\s*china$/i;
+
+const readCountry = (part) => {
+  if (PR_CHINA.test(part)) return 'China';
+  return COUNTRIES.has(part.toLowerCase()) ? part : '';
+};
 
 // Needed so a bare two-letter segment is only read as a state when it really is one;
 // otherwise any two-letter abbreviation in an address would become a state.
@@ -161,9 +179,81 @@ const US_STATES = new Set([
   'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'DC',
 ]);
 
-const US_STATE_ZIP = /^([A-Z]{2})\s+(\d{5}(?:-\d{4})?)$/;
-const US_ZIP = /^\d{5}(?:-\d{4})?$/;
-const UK_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/;
+// A region written out, or a Canadian or Australian code, is the state and not the city
+// ("Cambridge, Massachusetts, USA", "Toronto, ON M5S 3E1, Canada").
+const REGION_CODES = {
+  us: US_STATES,
+  canada: new Set(['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT']),
+  australia: new Set(['ACT', 'NSW', 'NT', 'QLD', 'SA', 'TAS', 'VIC', 'WA']),
+};
+const REGION_NAMES = {
+  us: new Set([
+    'alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado', 'connecticut',
+    'delaware', 'florida', 'georgia', 'hawaii', 'idaho', 'illinois', 'indiana', 'iowa',
+    'kansas', 'kentucky', 'louisiana', 'maine', 'maryland', 'massachusetts', 'michigan',
+    'minnesota', 'mississippi', 'missouri', 'montana', 'nebraska', 'nevada', 'new hampshire',
+    'new jersey', 'new mexico', 'new york', 'north carolina', 'north dakota', 'ohio',
+    'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina', 'south dakota',
+    'tennessee', 'texas', 'utah', 'vermont', 'virginia', 'washington', 'west virginia',
+    'wisconsin', 'wyoming',
+  ]),
+  canada: new Set([
+    'alberta', 'british columbia', 'manitoba', 'new brunswick', 'newfoundland', 'nova scotia',
+    'ontario', 'prince edward island', 'quebec', 'saskatchewan',
+  ]),
+  australia: new Set([
+    'australian capital territory', 'new south wales', 'northern territory', 'queensland',
+    'south australia', 'tasmania', 'victoria', 'western australia',
+  ]),
+  china: new Set([
+    'anhui', 'fujian', 'gansu', 'guangdong', 'guangxi', 'guizhou', 'hainan', 'hebei',
+    'heilongjiang', 'henan', 'hubei', 'hunan', 'inner mongolia', 'jiangsu', 'jiangxi', 'jilin',
+    'liaoning', 'ningxia', 'qinghai', 'shaanxi', 'shandong', 'shanxi', 'sichuan', 'tibet',
+    'xinjiang', 'yunnan', 'zhejiang',
+  ]),
+  uk: new Set(['england', 'scotland', 'wales', 'northern ireland']),
+};
+const REGION_KEYS = {
+  '': 'us', usa: 'us', 'u.s.a': 'us', us: 'us', 'united states': 'us', 'united states of america': 'us',
+  'u.k': 'uk', 'united kingdom': 'uk',
+};
+
+// Postal codes as they are written beside a city: "812-8582", "136-742" (Korea before
+// 2015), "CB2 0QH", "M5S 3E1", "1081 HV", "SE-171 77", "01310-100", "D-72076", "75005".
+const POSTAL = [
+  '\\d{3}-\\d{4}',
+  '\\d{3}-\\d{3}',
+  '[A-Z]{1,2}\\d[A-Z\\d]?\\s*\\d[A-Z]{2}',
+  '[A-Z]\\d[A-Z]\\s?\\d[A-Z]\\d',
+  '\\d{4}\\s?[A-Z]{2}',
+  '(?:[A-Z]{1,2}-)?\\d{3}\\s\\d{2,3}',
+  '\\d{5}-\\d{3,4}',
+  '(?:[A-Z]{1,2}-)?\\d{4,7}',
+].join('|');
+const POSTAL_ONLY = new RegExp(`^(?:${POSTAL})$`);
+const POSTAL_FIRST = new RegExp(`^(${POSTAL})\\s+(.*\\D.*)$`);
+const POSTAL_LAST = new RegExp(`^(.*\\D)\\s+(${POSTAL})$`);
+
+// The words that mark the part of an affiliation naming the institution itself.
+const INSTITUTION_WORD = /\b(universi|institut|college|hospital)/;
+const UNIT_WORD = /\b(department|dept|division|school|faculty|center|centre|laborator|program|unit)/;
+// "12 College Street", "PO Box 1234", "Room 2100": an address line, whatever it mentions.
+const STREET_LINE = /^\d|\S\s+st$|\b(street|road|rd|avenue|ave|lane|drive|dr|boulevard|blvd|way|parkway|box|room|building|bldg|suite|floor)\b\.?(\s+[\w-]+)?$/;
+
+const isStreetLine = (part) => STREET_LINE.test(foldName(part));
+const namesInstitution = (part) => INSTITUTION_WORD.test(foldName(part)) && !isStreetLine(part);
+const couldBeCity = (part) => !isStreetLine(part) && !INSTITUTION_WORD.test(foldName(part))
+  && !UNIT_WORD.test(foldName(part));
+
+// [rest, postal code] of the part holding the city: "Fukuoka 812-8582", "75005 Paris".
+const splitPostal = (part) => {
+  if (POSTAL_ONLY.test(part)) return ['', part];
+  const last = part.match(POSTAL_LAST);
+  if (last && !isStreetLine(part)) return [last[1], last[2]];
+  const first = part.match(POSTAL_FIRST);
+  if (first && couldBeCity(first[2])) return [first[2], first[1]];
+  return [part, ''];
+};
 
 /**
  * Best-effort address fields read off a raw affiliation string.
@@ -173,18 +263,19 @@ const UK_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/;
  * identify and leaves the rest blank -- a wrong prefill is worse than an empty one,
  * because a curator has to notice it before they can fix it.
  *
- * `institution` is deliberately NOT returned: the caller keeps the whole raw line
- * there, so nothing this parser fails to place is lost.
+ * `institution` is deliberately NOT returned: see stagedCountryPatch.
  */
 export const parseAffiliation = (raw) => {
   const result = { street: '', city: '', state: '', postal_code: '', country: '' };
   if (raw === null || raw === undefined) return result;
 
   // PubMed affiliations routinely end with "Electronic address: someone@place.edu".
-  let text = String(raw).split(/electronic address\s*:/i)[0];
+  const text = String(raw).split(/electronic address\s*:/i)[0];
 
+  // A ";" here separates address parts like a comma: strings holding several
+  // affiliations were already split apart by affiliationParts.
   const segments = text
-    .split(',')
+    .split(/[,;]/)
     .map((part) => part.trim().replace(/\.$/, '').trim())
     .filter((part) => part && !part.includes('@'));
 
@@ -192,48 +283,144 @@ export const parseAffiliation = (raw) => {
 
   const last = () => segments[segments.length - 1];
 
-  if (COUNTRIES.has(last().toLowerCase())) {
-    result.country = segments.pop();
+  // The postal code off the last part, leaving what it was written with.
+  const takePostal = () => {
+    if (segments.length === 0 || result.postal_code) return;
+    const [rest, postal] = splitPostal(last());
+    if (!postal) return;
+    result.postal_code = postal;
+    segments.pop();
+    if (rest) segments.push(rest);
+  };
+
+  result.country = readCountry(last());
+  if (!result.country && readCountry(splitPostal(last())[0])) {
+    // "Ottawa, Ontario, Canada K1S 5B6"
+    takePostal();
+    result.country = readCountry(last());
   }
+  if (result.country) segments.pop();
+
+  const country = result.country.toLowerCase();
+  const region = REGION_KEYS[country] || country;
+  const codes = REGION_CODES[region] || new Set();
+  const names = REGION_NAMES[region] || new Set();
+
+  takePostal();
 
   if (segments.length > 0) {
     const tail = last();
-    const stateZip = tail.match(US_STATE_ZIP);
-    if (stateZip) {
-      result.state = stateZip[1];
-      result.postal_code = stateZip[2];
-      segments.pop();
-    } else if (US_ZIP.test(tail) || UK_POSTCODE.test(tail.toUpperCase())) {
-      result.postal_code = tail;
-      segments.pop();
-    } else if (US_STATES.has(tail)) {
-      result.state = tail;
-      segments.pop();
+    // "Pasadena CA", the city and its state in one part.
+    const cityCode = tail.match(/^(.+?)\s+([A-Z]{2,3})$/);
+    if (codes.has(tail)) {
+      result.state = segments.pop();
+    } else if (cityCode && codes.has(cityCode[2])) {
+      result.state = cityCode[2];
+      segments[segments.length - 1] = cityCode[1];
+    } else if (names.has(foldName(tail).replace(/ province$/, '')) && segments.length >= 3
+      && couldBeCity(splitPostal(segments[segments.length - 2])[0] || segments[segments.length - 3])) {
+      // Only with a city before it: in "Columbia University, New York, USA" it is the city.
+      result.state = segments.pop();
     }
+    // "Guangzhou 510515, Guangdong, China"
+    takePostal();
   }
 
   // Only when something is left to be the place itself. "Caltech, USA" leaves one
   // segment, and that segment is the place, not the city it sits in.
-  if (segments.length >= 2) {
+  if (segments.length >= 2 && !namesInstitution(last())) {
     result.city = segments.pop();
+    // "NTNU, 7491, Trondheim, Norway": the code on its own just before the city.
+    if (!result.postal_code && segments.length >= 2 && POSTAL_ONLY.test(last())) {
+      result.postal_code = segments.pop();
+    }
   }
 
-  // Whatever is left are the address lines, in the order they were written --
-  // "Division of Biology, Caltech" is an address, and reordering or splitting it
-  // further would only lose the sense of it.
-  result.street = segments.join(', ');
+  // Whatever is left are the address lines, one per line in the order they were
+  // written: the department, then the university it is in.
+  result.street = segments.join('\n');
 
   return result;
 };
 
-const blankStagedInstitution = (number, raw = '') => ({
+/**
+ * "Name; City State, Country" for a staged institution, the form Cecilia asked for:
+ *   California Institute of Technology; Pasadena CA, United States of America
+ *   Kyushu University Graduate School of Medical Sciences; Fukuoka, Japan
+ * '' unless the name can be told and the city is known. The name is the one address
+ * line naming an institution, or, when an institute, college or hospital sits beside a
+ * university, the university (Cecilia, 2026-12-17).
+ */
+const UNIVERSITY_WORD = /\buniversi/;
+const institutionName = (street) => {
+  const found = (street || '').split('\n').filter(namesInstitution);
+  if (found.length < 2) return found;
+  return found.filter((line) => UNIVERSITY_WORD.test(foldName(line)));
+};
+
+export const institutionLine = ({ street, city, state }, countryName) => {
+  const found = institutionName(street);
+  const place = trimmed(city).replace(/\s+cedex(\s+\d+)?$/i, '');
+  // A digit means a code was left in the city.
+  if (found.length !== 1 || !place || /\d/.test(place) || !countryName) return '';
+  return `${found[0]}; ${[place, trimmed(state)].filter(Boolean).join(' ')}, ${countryName}`;
+};
+
+/**
+ * What a staged institution gains once the country list has loaded: the term its parsed
+ * country text names, and the shortened institution, unless a curator already edited it.
+ * null when the text names no current country.
+ */
+export const stagedCountryPatch = (inst, terms) => {
+  if (inst.country || !inst.countryText) return null;
+  const id = matchCountry(terms, inst.countryText);
+  if (!id) return null;
+  const patch = { country: id, countryText: '' };
+  if (inst.institution === inst.raw) {
+    const line = institutionLine(inst, terms.find((t) => String(t.value) === id).label);
+    if (line) patch.institution = line;
+  }
+  return patch;
+};
+
+const stagedAddress = ({ country, ...address }) => ({ ...address, country: '', countryText: country });
+
+// Parts after a ";" that are no affiliation: "Electronic address: someone@place.edu",
+// a bare address, or the "and." PubMed leaves when it split a list of affiliations.
+const NOT_AN_AFFILIATION = /^((electronic address\s*:\s*)?\S+@\S+|and\.?|\.)$/i;
+
+/**
+ * The separate affiliations in one author affiliation string. PubMed joins an
+ * author's several affiliations with ";", e.g. "Dept A, NTNU, Trondheim, Norway; St.
+ * Olav's Hospital, Trondheim, Norway". Split only when every part is a whole
+ * affiliation (has its own commas): a few papers write one address with ";" in place
+ * of commas ("Fishery Survey of India; Beach Road; Visakhapatnam; India"), and that
+ * stays one.
+ */
+export const affiliationParts = (affiliation) => {
+  const text = affiliation === null || affiliation === undefined ? '' : String(affiliation).trim();
+  if (!text) return [];
+  const parts = text.split(';').map((part) => part.trim()).filter((part) => part && !NOT_AN_AFFILIATION.test(part));
+  // One affiliation and some leftovers ("…, Fukuoka, Japan; and.") is that affiliation.
+  if (parts.length === 1 && text.includes(';')) return parts;
+  return parts.length > 1 && parts.every((part) => part.includes(',')) ? parts : [text];
+};
+
+// The same affiliation, whether or not it closed its string: "…, Oslo, Norway." alone
+// and "…, Oslo, Norway; CRESCO, …" are one place.
+const affiliationKey = (part) => String(part).trim().replace(/[.\s]+$/, '');
+
+const blankStagedInstitution = (number, raw = '', authorOrders = []) => ({
   number,
   raw,
-  // The whole line, not the leftovers: the parser below fills the address fields but
-  // takes nothing away, so anything it could not place is still here to be edited.
+  // The order numbers of the authors on this paper who gave it, for the curator.
+  authorOrders,
+  // The whole line until stagedCountryPatch can shorten it; `raw` always keeps it.
   institution: raw,
-  // Supplies street, city, state, postal_code and country -- every address field.
-  ...parseAffiliation(raw),
+  // Supplies street, city, state and postal_code. The parsed country is text
+  // (countryText); `country` is a "country" vocabulary term id (SCRUM-6260), which
+  // the staging fills in when the text names a country it knows.
+  ...stagedAddress(parseAffiliation(raw)),
   // Lab is an existing laboratory picked with LabCuriePicker, not free text:
   // laboratory_person links two independently-created objects by curie.
   lab: null,
@@ -259,16 +446,24 @@ export const appendStagedInstitution = (staged) => {
 
 export const stagedInstitutionsFromAuthors = (authors) => {
   if (!Array.isArray(authors)) return [];
-  const seen = new Set();
+  const byKey = new Map();
   const staged = [];
   for (const author of authors) {
     if (!author || !Array.isArray(author.affiliations)) continue;
+    const order = author.author_order;
     for (const affiliation of author.affiliations) {
-      if (affiliation === null || affiliation === undefined) continue;
-      const raw = String(affiliation).trim();
-      if (!raw || seen.has(raw)) continue;
-      seen.add(raw);
-      staged.push(blankStagedInstitution(staged.length + 1, raw));
+      for (const raw of affiliationParts(affiliation)) {
+        const key = affiliationKey(raw);
+        let inst = byKey.get(key);
+        if (!inst) {
+          inst = blankStagedInstitution(staged.length + 1, raw, []);
+          byKey.set(key, inst);
+          staged.push(inst);
+        }
+        if (order !== null && order !== undefined && !inst.authorOrders.includes(order)) {
+          inst.authorOrders.push(order);
+        }
+      }
     }
   }
   return staged;
@@ -302,18 +497,21 @@ export const draftFromAuthor = (author, stagedInstitutions) => {
 
   // The paper already says where this author is, so pre-select the matching staged
   // institution rather than making the curator re-pick what was extracted for them.
-  // Trimmed on both sides, because stagedInstitutionsFromAuthors trims when it
-  // deduplicates and an untrimmed lookup would miss its own entry.
+  // Matched by the same key stagedInstitutionsFromAuthors deduplicates by, so the
+  // lookup finds its own entry.
   //
-  // Only the first affiliation, and only the current slot: one institution can be
-  // current, and nothing in an affiliation list says which places someone has left.
-  const firstAffiliation = (Array.isArray(a.affiliations) ? a.affiliations : [])
-    .map((value) => (value === null || value === undefined ? '' : String(value).trim()))
-    .find(Boolean) || '';
-  const matched = firstAffiliation
-    ? (Array.isArray(stagedInstitutions) ? stagedInstitutions : [])
-      .find((inst) => inst && String(inst.raw).trim() === firstAffiliation)
-    : null;
+  // Every affiliation the author gave is ticked as current, in the order given -- each
+  // part of a ";"-joined string too -- and the first supplies the address (Cecilia,
+  // 2026-12-18). Never an old one: a paper says where someone is, not where they were.
+  const stagedList = Array.isArray(stagedInstitutions) ? stagedInstitutions : [];
+  const instChoices = [];
+  for (const affiliation of (Array.isArray(a.affiliations) ? a.affiliations : [])) {
+    for (const part of affiliationParts(affiliation)) {
+      const matched = stagedList.find((inst) => inst && inst.raw
+        && affiliationKey(inst.raw) === affiliationKey(part));
+      if (matched && !instChoices.includes(matched.number)) instChoices.push(matched.number);
+    }
+  }
   // Store the bare id; buildPersonPayload re-applies the ORCID: prefix, so editing
   // and rebuilding cannot produce ORCID:ORCID:...
   const orcid = typeof a.orcid === 'string'
@@ -339,10 +537,59 @@ export const draftFromAuthor = (author, stagedInstitutions) => {
       orcid,
       email: '',
     },
-    instChoice: matched ? matched.number : null,
-    oldInstChoice: null,
+    // Staged institution numbers. A person can have several current and several old
+    // institutions but only one address, so addressInst names the current one that
+    // supplies it (see toggleInstitution, which keeps it among instChoices).
+    instChoices,
+    oldInstChoices: [],
+    addressInst: instChoices.length > 0 ? instChoices[0] : null,
+    // Labs already linked to the person this draft created, so a retry never posts
+    // the same laboratory_person pair twice.
+    labsLinked: [],
     createdPersonCurie: null,
+    // The author's corresponding-author flag, and what is stored, so Commit writes it
+    // only when the curator changed it. Cecilia marks corresponding authors here
+    // because her author work happens on this screen, not in the editor.
+    corresponding: a.corresponding_author === true,
+    correspondingStored: a.corresponding_author === true,
+    correspondingError: '',
   };
+};
+
+/** Whether a draft's corresponding-author box differs from what is stored. */
+export const correspondingChanged = (draft) => !!draft && !!draft.corresponding !== !!draft.correspondingStored;
+
+const numberList = (value) => (Array.isArray(value) ? value : []);
+
+/**
+ * The staged institution that supplies a create draft's address, webpage and comment:
+ * the one the curator marked, or the first current one if that is no longer ticked.
+ */
+export const addressInstitution = (draft) => {
+  const current = numberList(draft && draft.instChoices);
+  if (current.length === 0) return null;
+  return current.includes(draft.addressInst) ? draft.addressInst : current[0];
+};
+
+/**
+ * The draft patch for ticking or unticking staged institution `number` as current
+ * (slot 'current') or old (slot 'old'). The two are exclusive: ticking one unticks the
+ * other, since a person being created cannot be both at a place and gone from it. The
+ * address follows the current list: the first one ticked supplies it, and unticking it
+ * passes it to the next.
+ */
+export const toggleInstitution = (draft, number, slot) => {
+  let current = numberList(draft && draft.instChoices);
+  let old = numberList(draft && draft.oldInstChoices);
+  if (slot === 'current') {
+    current = current.includes(number) ? current.filter((n) => n !== number) : [...current, number];
+    old = old.filter((n) => n !== number);
+  } else {
+    old = old.includes(number) ? old.filter((n) => n !== number) : [...old, number];
+    current = current.filter((n) => n !== number);
+  }
+  const address = current.includes(draft && draft.addressInst) ? draft.addressInst : (current[0] ?? null);
+  return { instChoices: current, oldInstChoices: old, addressInst: address };
 };
 
 const stagedByNumber = (staged, number) =>
@@ -383,19 +630,17 @@ export const validateDraft = (draft, stagedInstitutions) => {
   // created, and would post two person_institution rows with the same name, one of
   // them already retired. (A person who left and later returned is a real case, but
   // that is an edit to an existing person, not a create.)
-  if (draft.instChoice !== null && draft.instChoice !== undefined
-      && draft.instChoice === draft.oldInstChoice) {
-    errors.push('The same institution cannot be both current and old.');
+  const current = numberList(draft.instChoices);
+  const old = numberList(draft.oldInstChoices);
+  for (const number of current.filter((n) => old.includes(n))) {
+    errors.push(`Institution ${number} cannot be both current and old.`);
   }
 
   // Institutions are optional: PersonSchemaPost makes them so, and plenty of authors
   // give no affiliation a curator would vouch for. person_editor.cgi required one;
   // that was its convention, not a constraint ABC shares. A chosen one still has to
   // be usable, so the checks below apply only to what was actually picked.
-  const chosen = [draft.instChoice, draft.oldInstChoice].filter(
-    (n) => n !== null && n !== undefined,
-  );
-  for (const number of chosen) {
+  for (const number of [...new Set([...current, ...old])]) {
     const staged = stagedByNumber(stagedInstitutions, number);
     if (!staged) {
       errors.push(`Institution ${number} is no longer on the page.`);
@@ -416,8 +661,11 @@ const trimmed = (value) => (value === null || value === undefined ? '' : String(
  * laboratory_person is an association between two independently-created objects,
  * so it cannot be nested and is posted separately once the person exists.
  *
- * The address, webpage and comment come from the CURRENT staged institution: they
- * describe where the person is, so an old-only draft supplies none of them.
+ * Every ticked institution is sent, current ones unmarked and old ones with
+ * date_made_old_institution; the same name twice is sent once. The address, webpage
+ * and comment come from the one current institution marked for the address
+ * (addressInstitution): they describe where the person is, so an old-only draft
+ * supplies none of them.
  * `now` is injected so the old-institution timestamp is testable.
  */
 export const buildPersonPayload = (draft, stagedInstitutions, now = new Date().toISOString()) => {
@@ -437,17 +685,24 @@ export const buildPersonPayload = (draft, stagedInstitutions, now = new Date().t
   const email = trimmed(fields.email);
   if (email) payload.emails = [{ email_address: email }];
 
-  const current = stagedByNumber(stagedInstitutions, draft && draft.instChoice);
+  // Two departments of one university both shorten to "Baylor College of Medicine;
+  // Houston TX, …", and one person_institution row says it.
   const institutions = [];
-  if (current) institutions.push({ institution: trimmed(current.institution) });
-  const old = stagedByNumber(stagedInstitutions, draft && draft.oldInstChoice);
-  if (old) {
-    institutions.push({
-      institution: trimmed(old.institution),
-      date_made_old_institution: now,
-    });
-  }
+  const named = new Set();
+  const addInstitutions = (numbers, extra) => {
+    for (const number of numberList(numbers)) {
+      const inst = stagedByNumber(stagedInstitutions, number);
+      const name = inst ? trimmed(inst.institution) : '';
+      if (!name || named.has(name)) continue;
+      named.add(name);
+      institutions.push({ institution: name, ...extra });
+    }
+  };
+  addInstitutions(draft && draft.instChoices, {});
+  addInstitutions(draft && draft.oldInstChoices, { date_made_old_institution: now });
   if (institutions.length) payload.institutions = institutions;
+
+  const current = stagedByNumber(stagedInstitutions, addressInstitution(draft));
 
   // Address, webpage and comment describe the place the person is now, so they are
   // only meaningful alongside a current institution.
@@ -458,7 +713,7 @@ export const buildPersonPayload = (draft, stagedInstitutions, now = new Date().t
     if (trimmed(current.city)) payload.city = trimmed(current.city);
     if (trimmed(current.state)) payload.state = trimmed(current.state);
     if (trimmed(current.postal_code)) payload.postal_code = trimmed(current.postal_code);
-    if (trimmed(current.country)) payload.country = trimmed(current.country);
+    if (trimmed(current.country)) payload.country = Number(current.country);
     if (trimmed(current.webpage)) payload.webpage = [trimmed(current.webpage)];
     if (trimmed(current.comment)) payload.notes = [{ note: trimmed(current.comment) }];
   }
@@ -483,6 +738,30 @@ export const AUTHOR_PERSON_STATUSES = [
   // "complete" in ATP; curators call it Done.
   { atp: AUTHOR_PERSON_DONE, label: 'Done' },
 ];
+
+/**
+ * Why a commit's workflow status must not be written, or null to write it. `results`
+ * are the commit's results (failed unlinks already forgiven by the caller).
+ *
+ * Done is never written over a failed link change: some author would be left without
+ * the person the curator meant. An automatic status is also skipped when no link change
+ * went through at all: nothing moved, so there is no progress to record. A status picked
+ * by hand is always written, Done aside. Corresponding-author flags count for neither:
+ * the status is about authors having the right person, so a failed flag does not hold
+ * Done back and a saved one is no progress.
+ *
+ * 'none' when no link change went through, 'partial' when only some did; the summary
+ * words the two differently.
+ */
+export const statusSkipReason = (results, workflowStatus, pickedByHand) => {
+  const links = (Array.isArray(results) ? results : []).filter((r) => r.kind !== 'corresponding');
+  const applied = links.filter((r) => r.ok).length;
+  const failed = links.length - applied;
+  const reason = applied === 0 ? 'none' : 'partial';
+  if (failed > 0 && workflowStatus === AUTHOR_PERSON_DONE) return reason;
+  if (!pickedByHand && links.length > 0 && applied === 0) return reason;
+  return null;
+};
 
 /** A draft whose author is linked now and is not staged to be unlinked. */
 export const keepsExistingLink = (draft) => !!(draft && draft.isLinked && !draft.pendingUnlink);
@@ -583,13 +862,14 @@ export const duplicatePersonErrors = (authors, drafts) => {
  * Every change on the screen is staged, removals included, so the order matters:
  * uq_author_ref_person allows a person once per paper, and moving a person from one
  * author to another only works if the old link is gone first. So: every staged
- * unlink (replaced or not), then stub removals, then links and creates. Each
- * plan carries `kind` (unlink | removeStub | link | create) so the caller knows what a
- * result means for the screen.
+ * unlink (replaced or not), then stub removals, then links and creates, then the
+ * corresponding-author flags, which touch no link and can go in any order. Each plan
+ * carries `kind` (unlink | removeStub | link | create | corresponding) so the caller
+ * knows what a result means for the screen.
  *
- * A create is up to three calls -- POST /person/, POST /laboratory_person/, PATCH
- * /author/{id} -- because a lab link is an association and cannot ride along in
- * the person payload.
+ * A create is POST /person/, then one POST /laboratory_person/ per lab of its current
+ * institutions, then PATCH /author/{id} -- because a lab link is an association and
+ * cannot ride along in the person payload.
  *
  * The rule that matters most is the retry: once `createdPersonCurie` is set, the
  * create step is gone for good and the remaining steps use the curie already
@@ -602,7 +882,17 @@ export const buildCommitPlan = (
 ) => {
   const unlinks = [];
   const plans = [];
+  const flags = [];
   for (const draft of (Array.isArray(drafts) ? drafts : [])) {
+    // Before the skips below: the flag is its own change, whatever the link is doing.
+    if (correspondingChanged(draft)) {
+      flags.push({
+        kind: 'corresponding',
+        authorId: draft.authorId,
+        personCurie: null,
+        steps: [{ kind: 'setCorresponding', author_id: draft.authorId, value: !!draft.corresponding }],
+      });
+    }
     if (!draft || relinksSamePerson(draft)) continue;
     // Every staged unlink is sent on its own and first, even when a replacement
     // follows. A replacement PATCH alone would leave the old person on the author until
@@ -642,13 +932,18 @@ export const buildCommitPlan = (
     if (!alreadyCreated) {
       steps.push({ kind: 'createPerson', payload: buildPersonPayload(draft, stagedInstitutions, now) });
     }
-    const current = stagedByNumber(stagedInstitutions, draft.instChoice);
-    // laboratory_person has no unique constraint on (laboratory_id, person_id) and its
-    // crud does not dedupe, so re-posting the same pair silently adds a duplicate row.
-    // Pinning the lab already linked is what keeps a retry from doing that.
-    if (current && current.lab && current.lab !== draft.labLinkedCurie) {
-      steps.push({ kind: 'linkLab', laboratory_curie: current.lab });
+    // The lab of every current institution, each once. laboratory_person has no unique
+    // constraint on (laboratory_id, person_id) and its crud does not dedupe, so
+    // re-posting the same pair silently adds a duplicate row. Skipping the labs already
+    // linked (labsLinked) is what keeps a retry from doing that.
+    const labs = [];
+    for (const number of numberList(draft.instChoices)) {
+      const inst = stagedByNumber(stagedInstitutions, number);
+      if (inst && inst.lab && !labs.includes(inst.lab) && !numberList(draft.labsLinked).includes(inst.lab)) {
+        labs.push(inst.lab);
+      }
     }
+    for (const lab of labs) steps.push({ kind: 'linkLab', laboratory_curie: lab });
     steps.push({ kind: 'linkAuthor', author_id: draft.authorId });
     plans.push({ kind: 'create', authorId: draft.authorId, personCurie: alreadyCreated, steps });
   }
@@ -660,5 +955,5 @@ export const buildCommitPlan = (
     personCurie: null,
     steps: [{ kind: 'deleteAuthorRow', author_id: stubId }],
   }));
-  return [...unlinks, ...stubRemovals, ...plans];
+  return [...unlinks, ...stubRemovals, ...plans, ...flags];
 };

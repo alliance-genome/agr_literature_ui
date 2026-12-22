@@ -314,8 +314,7 @@ export default function BulkValidationModal({
               <div className="tetv-curation-section mb-3">
                 <Form.Group className="mb-2">
                   <Form.Label>Curation status</Form.Label>
-                  <Form.Control
-                    as="select"
+                  <Form.Select
                     value={curStatus}
                     onChange={(e) => setCurStatus(e.target.value)}
                     disabled={isSubmitting}
@@ -326,12 +325,11 @@ export default function BulkValidationModal({
                         {o.name} ({o.curie})
                       </option>
                     ))}
-                  </Form.Control>
+                  </Form.Select>
                 </Form.Group>
                 <Form.Group className="mb-2">
                   <Form.Label>Curation tag (controlled)</Form.Label>
-                  <Form.Control
-                    as="select"
+                  <Form.Select
                     value={curTag}
                     onChange={(e) => setCurTag(e.target.value)}
                     disabled={isSubmitting}
@@ -342,9 +340,9 @@ export default function BulkValidationModal({
                         {o.name} ({o.curie})
                       </option>
                     ))}
-                  </Form.Control>
+                  </Form.Select>
                 </Form.Group>
-                <Form.Group>
+                <Form.Group className="mb-3">
                   <Form.Label>Curation note (free text)</Form.Label>
                   <Form.Control
                     as="textarea"

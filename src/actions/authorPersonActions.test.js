@@ -3,7 +3,7 @@ import {
   executeCommitPlan, unlinkAuthorPerson, deleteAuthorRow,
 } from './authorPersonActions';
 
-jest.mock('../api', () => ({ api: { post: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
+vi.mock('../api', () => ({ api: { post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 
 const createPlan = (authorId = 41, over = {}) => ({
   authorId,
@@ -16,8 +16,8 @@ const createPlan = (authorId = 41, over = {}) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, 'error').mockImplementation(() => {});
+  vi.clearAllMocks();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => { console.error.mockRestore(); });
 
@@ -157,14 +157,31 @@ describe('executeCommitPlan', () => {
       ],
     })]);
 
-    expect(result.labLinkedCurie).toBe('WB:WBPerson1234');
+    expect(result.labsLinked).toEqual(['WB:WBPerson1234']);
+  });
+
+  test('links several labs and reports each one', async () => {
+    api.post.mockImplementation((url) => (url === '/person/'
+      ? Promise.resolve({ data: { curie: 'AGRKB:441' } })
+      : Promise.resolve({ data: {} })));
+    api.patch.mockResolvedValue({ data: {} });
+    const [result] = await executeCommitPlan([createPlan(41, {
+      steps: [
+        { kind: 'createPerson', payload: { display_name: 'Ann Doe' } },
+        { kind: 'linkLab', laboratory_curie: 'WB:LAB1' },
+        { kind: 'linkLab', laboratory_curie: 'WB:LAB2' },
+        { kind: 'linkAuthor', author_id: 41 },
+      ],
+    })]);
+    expect(api.post).toHaveBeenCalledWith('/laboratory_person/', { laboratory_curie: 'WB:LAB2', person_curie: 'AGRKB:441' });
+    expect(result.labsLinked).toEqual(['WB:LAB1', 'WB:LAB2']);
   });
 
   test('reports no lab when the plan had no lab step', async () => {
     api.post.mockResolvedValue({ data: { curie: 'AGRKB:441' } });
     api.patch.mockResolvedValue({ data: {} });
     const [result] = await executeCommitPlan([createPlan()]);
-    expect(result.labLinkedCurie).toBe(null);
+    expect(result.labsLinked).toEqual([]);
   });
 
   test('does not report a lab whose link call failed', async () => {
@@ -180,7 +197,7 @@ describe('executeCommitPlan', () => {
       ],
     })]);
 
-    expect(result.labLinkedCurie).toBe(null);
+    expect(result.labsLinked).toEqual([]);
     expect(result.createdPersonCurie).toBe('AGRKB:441');
   });
 
@@ -279,5 +296,27 @@ describe('executeCommitPlan — staged removals', () => {
     }]);
     expect(result).toMatchObject({ ok: false, failedStep: 'deleteAuthorRow' });
     expect(result.message).toContain('nope');
+  });
+});
+
+describe('setCorresponding', () => {
+  const plan = (value) => ({
+    kind: 'corresponding', authorId: 41, personCurie: null,
+    steps: [{ kind: 'setCorresponding', author_id: 41, value }],
+  });
+
+  test('patches only corresponding_author, leaving the person link alone', async () => {
+    api.patch.mockResolvedValue({ data: {} });
+    const [result] = await executeCommitPlan([plan(true)]);
+    expect(api.patch).toHaveBeenCalledWith('/author/41', { corresponding_author: true });
+    expect(result).toMatchObject({ kind: 'corresponding', authorId: 41, ok: true });
+  });
+
+  test('names the step when it fails', async () => {
+    api.patch.mockRejectedValue({ response: { data: { detail: 'nope' } }, message: 'Request failed' });
+    const [result] = await executeCommitPlan([plan(false)]);
+    expect(api.patch).toHaveBeenCalledWith('/author/41', { corresponding_author: false });
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/^set corresponding author: /);
   });
 });

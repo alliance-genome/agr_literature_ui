@@ -11,3 +11,10 @@ test('facet limits restored from a saved search keep the defaults for newer face
   expect(state.searchFacetsLimits['pubmed_types.keyword']).toBe(40);
   expect(state.searchFacetsLimits['resource_id.keyword']).toBe(INITIAL_FACETS_LIMIT);
 });
+
+// SCRUM-7040: the Language facet lists every language now, so it needs a limit
+// too, or "+Show More" and "+Show All" never appear for it.
+test('the Language facet has a default limit', () => {
+  const initial = searchReducer(undefined, { type: '@@INIT' });
+  expect(initial.searchFacetsLimits['language.keyword']).toBe(INITIAL_FACETS_LIMIT);
+});
